@@ -1,0 +1,1554 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f7fb">
+  <title>LiveAid | Live Transcription Demo</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172c43;
+      --muted: #718198;
+      --line: #e2eaf1;
+      --paper: #ffffff;
+      --canvas: #f3f7fb;
+      --teal: #0c9d91;
+      --teal-dark: #087c75;
+      --teal-wash: #e8f7f5;
+      --navy: #17314c;
+      --danger: #b94a51;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(ellipse at 2% 0%, rgba(32, 174, 160, 0.09), transparent 34rem),
+        var(--canvas);
+    }
+
+    button { font: inherit; }
+
+    .shell {
+      width: min(1120px, calc(100% - 40px));
+      margin: 0 auto;
+      padding: 26px 0 42px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 4px 0 34px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      color: var(--navy);
+      font-size: 17px;
+      font-weight: 760;
+      letter-spacing: -0.035em;
+    }
+
+    .brand-mark {
+      display: grid;
+      width: 35px;
+      height: 35px;
+      place-items: center;
+      border-radius: 12px;
+      color: #fff;
+      background: linear-gradient(145deg, #18b3a5, #087d78);
+      box-shadow: 0 7px 16px rgba(12, 157, 145, 0.2);
+    }
+
+    .demo-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border: 1px solid #dfe9ef;
+      border-radius: 999px;
+      color: #5e7188;
+      background: rgba(255, 255, 255, 0.72);
+      font-size: 11px;
+      font-weight: 750;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+
+    .demo-tag::before {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--teal);
+      content: "";
+    }
+
+    .intro {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: end;
+      gap: 24px;
+      margin-bottom: 25px;
+    }
+
+    .eyebrow {
+      margin: 0 0 10px;
+      color: var(--teal-dark);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      max-width: 690px;
+      margin: 0;
+      color: #142b43;
+      font-size: clamp(32px, 5vw, 49px);
+      font-weight: 730;
+      letter-spacing: -0.055em;
+      line-height: 1.08;
+    }
+
+    .intro-copy {
+      max-width: 565px;
+      margin: 14px 0 0;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.7;
+    }
+
+    .local-note {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 6px;
+      color: #64778e;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .local-note svg { flex: 0 0 auto; color: var(--teal-dark); }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(285px, 0.77fr) minmax(0, 1.45fr);
+      gap: 18px;
+      align-items: stretch;
+    }
+
+    .card {
+      border: 1px solid rgba(220, 231, 239, 0.95);
+      border-radius: 20px;
+      background: var(--paper);
+      box-shadow: 0 14px 40px rgba(33, 59, 83, 0.055);
+    }
+
+    .control-card {
+      display: flex;
+      min-height: 520px;
+      flex-direction: column;
+      padding: 25px;
+    }
+
+    .card-heading {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .card-heading h2 {
+      margin: 0;
+      color: var(--navy);
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+
+    .card-subtitle {
+      margin: 7px 0 0;
+      color: #8492a4;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .language-settings {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 21px;
+      padding: 14px;
+      border: 1px solid #e8eef2;
+      border-radius: 13px;
+      background: #fbfcfd;
+    }
+
+    .language-settings label {
+      display: grid;
+      gap: 5px;
+      color: #708197;
+      font-size: 10px;
+      font-weight: 720;
+    }
+
+    .language-settings input,
+    .language-settings select {
+      width: 100%;
+      min-width: 0;
+      height: 34px;
+      padding: 0 9px;
+      border: 1px solid #e2eaf0;
+      border-radius: 8px;
+      outline-color: #47b8ad;
+      color: #29435d;
+      background: #fff;
+      font: inherit;
+      font-size: 11px;
+    }
+
+    .language-settings .settings-note {
+      grid-column: 1 / -1;
+      margin: 0;
+      color: #8794a2;
+      font-size: 10px;
+      line-height: 1.5;
+    }
+
+    .connection-pill {
+      display: inline-flex;
+      flex: 0 0 auto;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 9px;
+      border: 1px solid #e6edf2;
+      border-radius: 999px;
+      color: #738297;
+      background: #f8fafc;
+      font-size: 10px;
+      font-weight: 750;
+    }
+
+    .connection-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #a7b3c0;
+    }
+
+    .connection-pill.connected {
+      border-color: #cdece7;
+      color: #087b72;
+      background: #f0fbf9;
+    }
+
+    .connection-pill.connected .connection-dot {
+      background: #12a995;
+      box-shadow: 0 0 0 3px rgba(18, 169, 149, 0.11);
+    }
+
+    .connection-pill.problem {
+      border-color: #f0d7d9;
+      color: #a14149;
+      background: #fff7f7;
+    }
+
+    .connection-pill.problem .connection-dot { background: #c85c62; }
+
+    .mic-stage {
+      position: relative;
+      display: grid;
+      min-height: 205px;
+      flex: 1;
+      place-items: center;
+      overflow: hidden;
+    }
+
+    .mic-stage::before {
+      position: absolute;
+      width: 190px;
+      height: 190px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(28, 178, 162, 0.1), rgba(28, 178, 162, 0));
+      content: "";
+    }
+
+    .mic-rings,
+    .mic-core {
+      position: absolute;
+      width: 126px;
+      height: 126px;
+      border-radius: 50%;
+    }
+
+    .mic-rings {
+      border: 1px solid rgba(17, 162, 149, 0.13);
+      opacity: 0;
+    }
+
+    .mic-core {
+      display: grid;
+      place-items: center;
+      border: 1px solid #d9efed;
+      color: var(--teal-dark);
+      background: linear-gradient(145deg, #f8fefd, #eaf8f6);
+      box-shadow: 0 10px 24px rgba(11, 135, 125, 0.08);
+      transition: background 180ms ease, color 180ms ease, transform 180ms ease;
+    }
+
+    .mic-core svg { width: 36px; height: 36px; }
+
+    .is-recording .mic-rings {
+      animation: ripple 2.2s ease-out infinite;
+      opacity: 1;
+    }
+
+    .is-recording .mic-rings:nth-child(2) { animation-delay: 1.1s; }
+
+    .is-recording .mic-core {
+      color: #fff;
+      background: linear-gradient(145deg, #18b7a7, #087d77);
+      box-shadow: 0 12px 30px rgba(12, 157, 145, 0.26);
+      transform: scale(1.03);
+    }
+
+    @keyframes ripple {
+      0% { opacity: 0.5; transform: scale(0.82); }
+      100% { opacity: 0; transform: scale(1.6); }
+    }
+
+    .mic-caption {
+      position: absolute;
+      bottom: 17px;
+      color: #8291a3;
+      font-size: 12px;
+      font-weight: 560;
+    }
+
+    .is-recording .mic-caption { color: var(--teal-dark); }
+
+    .recording-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 19px;
+    }
+
+    .stat {
+      padding: 12px 13px;
+      border: 1px solid #edf1f5;
+      border-radius: 12px;
+      background: #fafcfd;
+    }
+
+    .stat-label {
+      display: block;
+      margin-bottom: 5px;
+      color: #8a98a9;
+      font-size: 10px;
+      font-weight: 740;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .stat-value {
+      color: #243c56;
+      font-size: 15px;
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .button {
+      display: inline-flex;
+      min-height: 46px;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      padding: 0 15px;
+      border: 1px solid transparent;
+      border-radius: 11px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 720;
+      transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
+    }
+
+    .button:active:not(:disabled) { transform: translateY(1px); }
+    .button:disabled { cursor: not-allowed; opacity: 0.45; }
+
+    .button-primary {
+      color: #fff;
+      background: var(--teal);
+      box-shadow: 0 6px 13px rgba(12, 157, 145, 0.16);
+    }
+
+    .button-primary:hover:not(:disabled) { background: var(--teal-dark); }
+
+    .button-spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid rgba(255, 255, 255, 0.4);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 700ms linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .button-stop {
+      border-color: #f0dfe0;
+      color: #a84a50;
+      background: #fffafa;
+    }
+
+    .button-stop:hover:not(:disabled) { background: #fff0f1; }
+
+    .error-banner {
+      margin-top: 15px;
+      padding: 11px 12px;
+      border: 1px solid #f0d5d7;
+      border-radius: 11px;
+      color: #963c44;
+      background: #fff7f7;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .error-banner[hidden] { display: none; }
+
+    .privacy-note {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      margin-top: auto;
+      padding-top: 19px;
+      color: #8391a1;
+      font-size: 11px;
+      line-height: 1.55;
+    }
+
+    .privacy-note svg { flex: 0 0 auto; margin-top: 1px; color: #76928f; }
+
+    .transcript-card {
+      display: flex;
+      min-height: 520px;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .transcript-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 15px;
+      padding: 24px 25px 20px;
+      border-bottom: 1px solid #edf1f5;
+    }
+
+    .transcript-heading {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .transcript-icon {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      flex: 0 0 auto;
+      place-items: center;
+      border-radius: 10px;
+      color: var(--teal-dark);
+      background: var(--teal-wash);
+    }
+
+    .transcript-icon svg { width: 17px; height: 17px; }
+
+    .transcript-heading h2 {
+      margin: 0;
+      color: var(--navy);
+      font-size: 16px;
+      font-weight: 710;
+      letter-spacing: -0.02em;
+    }
+
+    .transcript-heading p {
+      margin: 5px 0 0;
+      color: #8996a6;
+      font-size: 11px;
+    }
+
+    .text-actions { display: flex; gap: 7px; }
+
+    .text-button {
+      display: inline-flex;
+      min-height: 32px;
+      align-items: center;
+      gap: 6px;
+      padding: 0 9px;
+      border: 1px solid #e7edf2;
+      border-radius: 8px;
+      color: #718197;
+      background: #fff;
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 650;
+    }
+
+    .text-button:hover:not(:disabled) {
+      border-color: #cce7e3;
+      color: var(--teal-dark);
+      background: #f7fcfb;
+    }
+
+    .text-button:disabled { cursor: not-allowed; opacity: 0.4; }
+
+    .transcript-meta {
+      display: flex;
+      min-height: 45px;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 25px;
+      border-bottom: 1px solid #f0f3f6;
+      color: #8090a2;
+      font-size: 11px;
+    }
+
+    .meta-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 8px;
+      border-radius: 7px;
+      color: #60748a;
+      background: #f5f8fa;
+      font-weight: 650;
+    }
+
+    .meta-chip strong { color: #33506b; font-weight: 720; }
+
+    .transcript-body {
+      min-height: 0;
+      flex: 1;
+      overflow: auto;
+      padding: 23px 25px;
+      scroll-behavior: smooth;
+    }
+
+    .empty-state {
+      display: grid;
+      min-height: 290px;
+      place-items: center;
+      color: #9aa6b4;
+      text-align: center;
+    }
+
+    .empty-inner { max-width: 260px; }
+
+    .empty-symbol {
+      display: grid;
+      width: 46px;
+      height: 46px;
+      margin: 0 auto 13px;
+      place-items: center;
+      border-radius: 14px;
+      color: #81a5a2;
+      background: #eff7f6;
+    }
+
+    .empty-state strong {
+      display: block;
+      margin-bottom: 6px;
+      color: #718297;
+      font-size: 13px;
+      font-weight: 680;
+    }
+
+    .empty-state span {
+      font-size: 11px;
+      line-height: 1.6;
+    }
+
+    .transcript-line {
+      margin: 0 0 12px;
+      color: #203850;
+      font-size: 15px;
+      line-height: 1.75;
+      overflow-wrap: anywhere;
+      text-align: start;
+      unicode-bidi: plaintext;
+    }
+
+    .transcript-line.interim {
+      color: #9aa5b2;
+      font-style: italic;
+    }
+
+    .transcript-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 25px;
+      border-top: 1px solid #edf1f5;
+      color: #93a0ae;
+      font-size: 10px;
+    }
+
+    .live-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 730;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+
+    .live-label::before {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #b8c2cd;
+      content: "";
+    }
+
+    .live-label.active { color: var(--teal-dark); }
+    .live-label.active::before {
+      background: #12a995;
+      box-shadow: 0 0 0 3px rgba(18, 169, 149, 0.1);
+    }
+
+    .footer-note {
+      margin: 19px 2px 0;
+      color: #9aa6b3;
+      font-size: 10px;
+      line-height: 1.6;
+      text-align: center;
+    }
+
+    @media (max-width: 760px) {
+      .shell { width: min(100% - 28px, 620px); padding-top: 17px; }
+      .topbar { padding-bottom: 26px; }
+      .intro { grid-template-columns: 1fr; gap: 14px; margin-bottom: 20px; }
+      .local-note { padding-bottom: 0; }
+      .workspace { grid-template-columns: 1fr; }
+      .control-card { min-height: 420px; }
+      .transcript-card { min-height: 460px; }
+      .mic-stage { min-height: 155px; }
+      .mic-rings, .mic-core { width: 108px; height: 108px; }
+      .transcript-header { padding: 19px; }
+      .transcript-meta, .transcript-body { padding-right: 19px; padding-left: 19px; }
+      .transcript-footer { padding-right: 19px; padding-left: 19px; }
+    }
+
+    @media (max-width: 420px) {
+      .shell { width: calc(100% - 22px); }
+      .demo-tag { padding: 7px 9px; font-size: 9px; }
+      .control-card { padding: 19px; }
+      .transcript-header { flex-direction: column; }
+      .text-actions { align-self: flex-end; }
+      .button { padding: 0 9px; font-size: 12px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path d="M12 4v16M4 12h16" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span>LiveAid</span>
+      </div>
+      <span class="demo-tag">Voice intelligence demo</span>
+    </header>
+
+    <section class="intro" aria-labelledby="page-title">
+      <div>
+        <p class="eyebrow">Real-time speech recognition</p>
+        <h1 id="page-title">Every word, captured in real time.</h1>
+        <p class="intro-copy">
+          A private, live transcription workspace for clear communication when every detail matters.
+        </p>
+      </div>
+      <div class="local-note">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M5 10V7a7 7 0 0 1 14 0v3M4 10h16v11H4V10Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M12 14v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+        Local demo · audio is not stored
+      </div>
+    </section>
+
+    <section class="workspace" aria-label="Transcription workspace">
+      <section class="card control-card" aria-labelledby="controls-title">
+        <div class="card-heading">
+          <div>
+            <h2 id="controls-title">Recording controls</h2>
+            <p class="card-subtitle">Your microphone stays off until you start.</p>
+          </div>
+          <span id="connectionPill" class="connection-pill">
+            <span class="connection-dot" aria-hidden="true"></span>
+            <span id="connectionText">Connecting</span>
+          </span>
+        </div>
+
+        <div class="language-settings" aria-label="Language test settings">
+          <label for="speakerSelect">
+            Test speaker
+            <select id="speakerSelect">
+              <option value="dispatcher">Dispatcher</option>
+              <option value="citizen">Citizen</option>
+            </select>
+          </label>
+          <label for="primaryLanguage">
+            Dispatcher primary language
+            <input id="primaryLanguage" value="en" autocomplete="off" spellcheck="false">
+          </label>
+          <label for="supportedLanguages">
+            Dispatcher languages
+            <input id="supportedLanguages" value="en, fr, he" autocomplete="off" spellcheck="false">
+          </label>
+          <label for="languageOverride">
+            Manual language override
+            <input id="languageOverride" placeholder="Auto-detect" autocomplete="off" spellcheck="false">
+          </label>
+          <p class="settings-note">
+            Dispatcher profile hints apply when its next stream opens. Editing the profile never restarts an active stream.
+          </p>
+        </div>
+
+        <div id="micStage" class="mic-stage">
+          <span class="mic-rings" aria-hidden="true"></span>
+          <span class="mic-rings" aria-hidden="true"></span>
+          <span class="mic-core" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <rect x="9" y="3" width="6" height="12" rx="3" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <span id="micCaption" class="mic-caption">Ready when you are</span>
+        </div>
+
+        <div class="recording-stats">
+          <div class="stat">
+            <span class="stat-label">Duration</span>
+            <span id="duration" class="stat-value">00:00</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Audio format</span>
+            <span class="stat-value">16 kHz · Mono</span>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button id="startButton" class="button button-primary" type="button" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 3v12m-5-5a5 5 0 0 0 10 0M12 20v1m-4 0h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            Start Recording
+          </button>
+          <button id="stopButton" class="button button-stop" type="button" disabled>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="2"/>
+            </svg>
+            Stop
+          </button>
+        </div>
+
+        <div id="errorBanner" class="error-banner" role="alert" hidden></div>
+
+        <div class="privacy-note">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 3 19 6v5c0 4.7-3 8-7 10-4-2-7-5.3-7-10V6l7-3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          Audio streams directly for transcription and is not saved by this demo.
+        </div>
+      </section>
+
+      <section class="card transcript-card" aria-labelledby="transcript-title">
+        <header class="transcript-header">
+          <div class="transcript-heading">
+            <span class="transcript-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none">
+                <path d="M5 6h14M5 10h14M5 14h10M5 18h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <div>
+              <h2 id="transcript-title">Live transcript</h2>
+              <p>Interim words appear softly; finalized text stays clear.</p>
+            </div>
+          </div>
+          <div class="text-actions">
+            <button id="clearButton" class="text-button" type="button" disabled>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              Clear
+            </button>
+            <button id="copyButton" class="text-button" type="button" disabled>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="8" y="8" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.6"/>
+                <path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" stroke="currentColor" stroke-width="1.6"/>
+              </svg>
+              Copy
+            </button>
+          </div>
+        </header>
+
+        <div class="transcript-meta" aria-live="polite">
+          <span class="meta-chip">Detected <strong id="languageValue">—</strong></span>
+          <span class="meta-chip">Stabilized <strong id="stabilizedValue">—</strong></span>
+          <span class="meta-chip">Transcript confidence <strong id="confidenceValue">—</strong></span>
+          <span class="meta-chip">Routing <strong id="routingValue">—</strong></span>
+        </div>
+
+        <div id="transcriptBody" class="transcript-body" aria-live="polite" aria-relevant="additions text">
+          <div id="emptyState" class="empty-state">
+            <div class="empty-inner">
+              <span class="empty-symbol" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <path d="M4 12h3l2-6 4 12 2-6h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <strong>Your transcript will appear here</strong>
+              <span>Start a recording and speak naturally. Silence is included in the live audio stream.</span>
+            </div>
+          </div>
+          <div id="finalTranscript" aria-label="Finalized transcript"></div>
+          <p id="interimTranscript" class="transcript-line interim" dir="auto" hidden></p>
+        </div>
+
+        <footer class="transcript-footer">
+          <span id="liveLabel" class="live-label">Standing by</span>
+          <span>Language detection enabled</span>
+        </footer>
+      </section>
+    </section>
+
+    <p class="footer-note">
+      Temporary LiveAid engineering demo · Use a quiet environment for best recognition.
+    </p>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    "use strict";
+
+    const socket = io();
+    const elements = {
+      connectionPill: document.getElementById("connectionPill"),
+      connectionText: document.getElementById("connectionText"),
+      micStage: document.getElementById("micStage"),
+      micCaption: document.getElementById("micCaption"),
+      duration: document.getElementById("duration"),
+      startButton: document.getElementById("startButton"),
+      stopButton: document.getElementById("stopButton"),
+      speakerSelect: document.getElementById("speakerSelect"),
+      primaryLanguage: document.getElementById("primaryLanguage"),
+      supportedLanguages: document.getElementById("supportedLanguages"),
+      languageOverride: document.getElementById("languageOverride"),
+      errorBanner: document.getElementById("errorBanner"),
+      transcriptBody: document.getElementById("transcriptBody"),
+      emptyState: document.getElementById("emptyState"),
+      finalTranscript: document.getElementById("finalTranscript"),
+      interimTranscript: document.getElementById("interimTranscript"),
+      languageValue: document.getElementById("languageValue"),
+      stabilizedValue: document.getElementById("stabilizedValue"),
+      confidenceValue: document.getElementById("confidenceValue"),
+      routingValue: document.getElementById("routingValue"),
+      clearButton: document.getElementById("clearButton"),
+      copyButton: document.getElementById("copyButton"),
+      liveLabel: document.getElementById("liveLabel")
+    };
+
+    const state = {
+      connected: false,
+      starting: false,
+      recording: false,
+      stopping: false,
+      startAttempt: 0,
+      resources: null,
+      sessionId: null,
+      serverSessionId: null,
+      sessionSocketId: null,
+      sequence: 0,
+      activeSpeaker: "dispatcher",
+      sessionState: null,
+      startedAt: 0,
+      durationTimer: null,
+      finalSegments: [],
+      interimText: "",
+      stopPromise: null
+    };
+
+    function setConnectionStatus(label, mode) {
+      elements.connectionText.textContent = label;
+      elements.connectionPill.classList.toggle("connected", mode === "connected");
+      elements.connectionPill.classList.toggle("problem", mode === "problem");
+    }
+
+    function setError(message) {
+      elements.errorBanner.textContent = message;
+      elements.errorBanner.hidden = !message;
+    }
+
+    function updateControls() {
+      const busy = state.starting || state.recording || state.stopping;
+      elements.startButton.disabled = !state.connected || !state.serverSessionId || busy;
+      elements.stopButton.disabled = !state.recording || state.stopping;
+      elements.speakerSelect.disabled = busy;
+      elements.startButton.innerHTML = state.starting
+        ? '<span class="button-spinner" aria-hidden="true"></span> Preparing…'
+        : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m-5-5a5 5 0 0 0 10 0M12 20v1m-4 0h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg> Start Recording';
+      elements.stopButton.innerHTML = state.stopping
+        ? "Finalizing…"
+        : '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg> Stop';
+      elements.micStage.classList.toggle("is-recording", state.recording);
+      elements.micCaption.textContent = state.recording
+        ? "Listening · speak naturally"
+        : state.stopping
+          ? "Finalizing your transcript"
+          : state.starting
+            ? "Preparing secure audio stream"
+            : "Ready when you are";
+      elements.liveLabel.textContent = state.recording
+        ? "Live transcription"
+        : state.stopping
+          ? "Finalizing"
+          : "Standing by";
+      elements.liveLabel.classList.toggle("active", state.recording);
+    }
+
+    function updateTranscriptControls() {
+      const hasText = state.finalSegments.length > 0 || state.interimText.length > 0;
+      elements.clearButton.disabled = !hasText;
+      elements.copyButton.disabled = !hasText;
+      elements.emptyState.hidden = hasText;
+    }
+
+    function renderTranscript() {
+      elements.finalTranscript.replaceChildren();
+      for (const segment of state.finalSegments) {
+        const paragraph = document.createElement("p");
+        paragraph.className = "transcript-line";
+        paragraph.dir = "auto";
+        paragraph.textContent = segment.text;
+        elements.finalTranscript.appendChild(paragraph);
+      }
+
+      elements.interimTranscript.textContent = state.interimText;
+      elements.interimTranscript.hidden = !state.interimText;
+      updateTranscriptControls();
+      elements.transcriptBody.scrollTop = elements.transcriptBody.scrollHeight;
+    }
+
+    function emitWithAck(eventName, payload, timeoutMs) {
+      return new Promise((resolve, reject) => {
+        if (!socket.connected) {
+          reject(new Error("The demo server is not connected."));
+          return;
+        }
+
+        socket.timeout(timeoutMs).emit(eventName, payload, (timeoutError, result) => {
+          if (timeoutError) {
+            reject(new Error("The server did not respond in time. Check the local connection."));
+          } else if (!result || !result.ok) {
+            reject(new Error(result && result.message
+              ? result.message
+              : "The server could not start the transcription stream."));
+          } else {
+            resolve(result);
+          }
+        });
+      });
+    }
+
+    function explainMicrophoneError(error) {
+      if (error && error.name === "NotAllowedError") {
+        return "Microphone permission was denied. Allow microphone access in your browser and try again.";
+      }
+      if (error && error.name === "NotFoundError") {
+        return "No microphone was found. Connect a microphone and try again.";
+      }
+      if (error && error.name === "NotReadableError") {
+        return "The microphone is busy or unavailable. Close other apps using it and try again.";
+      }
+      if (error && error.name === "SecurityError") {
+        return "Microphone access is blocked. Open this demo at http://localhost:3001.";
+      }
+      return error && error.message
+        ? error.message
+        : "The microphone could not be started.";
+    }
+
+    function sendPcmChunk(resources, audio) {
+      if (
+        !resources.acceptAudio
+        || !state.sessionId
+        || !socket.connected
+        || socket.id !== state.sessionSocketId
+      ) {
+        return;
+      }
+
+      socket.emit("audio:chunk", {
+        sessionId: state.sessionId,
+        speaker: state.activeSpeaker,
+        sequence: state.sequence,
+        audio
+      });
+      state.sequence += 1;
+    }
+
+    function flushWorklet(resources) {
+      if (!resources.worklet) {
+        return Promise.resolve();
+      }
+
+      return new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          resources.flushWaiter = null;
+          reject(new Error("The final microphone audio block could not be flushed."));
+        }, 1500);
+
+        resources.flushWaiter = {
+          resolve: () => {
+            clearTimeout(timeout);
+            resources.flushWaiter = null;
+            resolve();
+          }
+        };
+        resources.worklet.port.postMessage({ type: "flush" });
+      });
+    }
+
+    function releaseAudioResources(resources, shouldFlush) {
+      if (!resources) {
+        return Promise.resolve();
+      }
+      if (resources.cleanupPromise) {
+        return resources.cleanupPromise;
+      }
+
+      resources.cleanupPromise = (async () => {
+        let flushError = null;
+        if (shouldFlush && resources.acceptAudio && resources.worklet) {
+          try {
+            await flushWorklet(resources);
+          } catch (error) {
+            flushError = error;
+          }
+        }
+
+        resources.acceptAudio = false;
+        if (resources.source) {
+          resources.source.disconnect();
+          resources.source = null;
+        }
+        if (resources.worklet) {
+          resources.worklet.port.onmessage = null;
+          resources.worklet.disconnect();
+          resources.worklet = null;
+        }
+        if (resources.mediaStream) {
+          for (const track of resources.mediaStream.getTracks()) {
+            track.stop();
+          }
+          resources.mediaStream = null;
+        }
+        if (resources.audioContext && resources.audioContext.state !== "closed") {
+          try {
+            await resources.audioContext.close();
+          } catch (error) {
+            flushError = flushError || error;
+          }
+        }
+        resources.audioContext = null;
+
+        if (state.resources === resources) {
+          state.resources = null;
+        }
+        if (flushError) {
+          throw flushError;
+        }
+      })();
+
+      return resources.cleanupPromise;
+    }
+
+    function startDurationClock() {
+      state.startedAt = Date.now();
+      elements.duration.textContent = "00:00";
+      state.durationTimer = setInterval(() => {
+        const elapsedSeconds = Math.floor((Date.now() - state.startedAt) / 1000);
+        const minutes = String(Math.floor(elapsedSeconds / 60)).padStart(2, "0");
+        const seconds = String(elapsedSeconds % 60).padStart(2, "0");
+        elements.duration.textContent = `${minutes}:${seconds}`;
+      }, 250);
+    }
+
+    async function startRecording() {
+      if (state.starting || state.recording || state.stopping || !state.connected) {
+        return;
+      }
+
+      const attempt = ++state.startAttempt;
+      const socketIdAtStart = socket.id;
+      const speaker = elements.speakerSelect.value;
+      const resources = {
+        mediaStream: null,
+        audioContext: null,
+        source: null,
+        worklet: null,
+        flushWaiter: null,
+        acceptAudio: false,
+        cleanupPromise: null
+      };
+
+      state.starting = true;
+      state.resources = resources;
+      setError("");
+      updateControls();
+
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error("This browser does not support microphone capture.");
+        }
+        if (!window.AudioWorkletNode || !window.AudioContext) {
+          throw new Error("This browser does not support AudioWorklet microphone processing.");
+        }
+
+        resources.mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          },
+          video: false
+        });
+        if (attempt !== state.startAttempt) {
+          await releaseAudioResources(resources, false);
+          return;
+        }
+
+        try {
+          resources.audioContext = new AudioContext({ sampleRate: 16000 });
+        } catch (error) {
+          resources.audioContext = new AudioContext();
+        }
+        await resources.audioContext.audioWorklet.addModule("/pcmProcessor.js");
+        if (attempt !== state.startAttempt) {
+          await releaseAudioResources(resources, false);
+          return;
+        }
+
+        resources.worklet = new AudioWorkletNode(resources.audioContext, "pcm-resampler", {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [1],
+          channelCount: 1,
+          channelCountMode: "explicit"
+        });
+        resources.worklet.port.onmessage = (event) => {
+          if (event.data && event.data.type === "pcm") {
+            sendPcmChunk(resources, event.data.audio);
+          } else if (event.data && event.data.type === "flush-complete" && resources.flushWaiter) {
+            resources.flushWaiter.resolve();
+          }
+        };
+        resources.source = resources.audioContext.createMediaStreamSource(resources.mediaStream);
+        await resources.audioContext.resume();
+
+        const profile = {
+          primaryLanguage: elements.primaryLanguage.value.trim(),
+          supportedLanguages: elements.supportedLanguages.value
+            .split(",")
+            .map((language) => language.trim())
+            .filter(Boolean)
+        };
+        await emitWithAck("language:profile", {
+          sessionId: state.serverSessionId,
+          profile
+        }, 5000);
+        const started = await emitWithAck("audio:start", { speaker }, 15000);
+        if (attempt !== state.startAttempt || !socket.connected || socket.id !== socketIdAtStart) {
+          if (socket.connected && socket.id === socketIdAtStart) {
+            socket.emit("audio:end", {
+              sessionId: started.sessionId,
+              speaker
+            });
+          }
+          await releaseAudioResources(resources, false);
+          return;
+        }
+
+        state.sessionId = started.sessionId;
+        state.sessionSocketId = socket.id;
+        state.activeSpeaker = speaker;
+        state.sequence = 0;
+        resources.acceptAudio = true;
+        resources.source.connect(resources.worklet);
+        resources.worklet.connect(resources.audioContext.destination);
+        state.starting = false;
+        state.recording = true;
+        state.stopping = false;
+        startDurationClock();
+        updateControls();
+      } catch (error) {
+        if (attempt !== state.startAttempt) {
+          await releaseAudioResources(resources, false);
+          return;
+        }
+        state.starting = false;
+        await releaseAudioResources(resources, false);
+        if (state.sessionId && socket.connected && socket.id === state.sessionSocketId) {
+          socket.emit("audio:end", {
+            sessionId: state.sessionId,
+            speaker: state.activeSpeaker
+          });
+        }
+        state.sessionId = null;
+        state.sessionSocketId = null;
+        setError(explainMicrophoneError(error));
+        updateControls();
+      }
+    }
+
+    async function stopRecording(options = {}) {
+      if (state.stopPromise) {
+        return state.stopPromise;
+      }
+      if (!state.recording && !state.starting && !state.resources && !state.sessionId) {
+        return;
+      }
+
+      const sessionId = state.sessionId;
+      const sessionSocketId = state.sessionSocketId;
+      const resources = state.resources;
+      const shouldNotifyServer = options.notifyServer !== false;
+      state.startAttempt += 1;
+      state.starting = false;
+      state.recording = false;
+      state.stopping = Boolean(sessionId && shouldNotifyServer);
+      if (state.durationTimer) {
+        clearInterval(state.durationTimer);
+        state.durationTimer = null;
+      }
+      updateControls();
+
+      state.stopPromise = (async () => {
+        try {
+          await releaseAudioResources(resources, options.flush !== false);
+        } catch (error) {
+          setError(explainMicrophoneError(error));
+        }
+
+        if (
+          shouldNotifyServer
+          && sessionId
+          && socket.connected
+          && socket.id === sessionSocketId
+        ) {
+          try {
+            await emitWithAck("audio:end", {
+              sessionId,
+              speaker: state.activeSpeaker
+            }, 12000);
+          } catch (error) {
+            setError(error.message);
+          }
+        }
+
+        if (state.sessionId === sessionId) {
+          state.sessionId = null;
+          state.sessionSocketId = null;
+        }
+        state.stopping = false;
+        updateControls();
+      })().finally(() => {
+        state.stopPromise = null;
+      });
+
+      return state.stopPromise;
+    }
+
+    function updateTranscription(result) {
+      if (!result || (typeof result.text !== "string" && typeof result.originalText !== "string")) {
+        return;
+      }
+
+      const detectedLanguage = result.detectedLanguage || result.language;
+      if ("detectedLanguage" in result || "language" in result) {
+        elements.languageValue.textContent = detectedLanguage || "—";
+      }
+      if (result.languageState) {
+        elements.stabilizedValue.textContent =
+          result.languageState.stabilizedCommunicationLanguage || "—";
+      }
+      if (result.routing) {
+        elements.routingValue.textContent = describeRouting(result.routing);
+      }
+      if (typeof result.confidence === "number") {
+        const percentage = Math.round(Math.max(0, Math.min(1, result.confidence)) * 100);
+        elements.confidenceValue.textContent = `${percentage}%`;
+      }
+
+      const text = typeof result.text === "string" ? result.text : result.originalText;
+      if (result.isFinal) {
+        if (text.trim() && result.transcriptId) {
+          const transcriptKey = `${result.sessionId || state.sessionId}:${result.transcriptId}`;
+          const existing = state.finalSegments.find((segment) => segment.id === transcriptKey);
+          if (existing) {
+            existing.routing = result.routing || existing.routing;
+          } else {
+            state.finalSegments.push({
+              id: transcriptKey,
+              text: text.trim(),
+              speaker: result.speaker || state.activeSpeaker,
+              routing: result.routing || null
+            });
+          }
+        }
+        if (!result.routingUpdate) {
+          state.interimText = "";
+        }
+      } else if (!result.routingUpdate) {
+        state.interimText = text;
+      }
+      renderTranscript();
+    }
+
+    function describeRouting(routing) {
+      if (!routing) {
+        return "—";
+      }
+      if (routing.status === "translation_required") {
+        const target = routing.translationTargetLanguage || routing.targetLanguage || "unknown";
+        return routing.ttsStatus === "waiting_for_stable_target"
+          ? `Translate to ${target} · TTS pending`
+          : `Translate to ${target}${routing.ttsRequired ? " · TTS" : ""}`;
+      }
+      if (routing.status === "original_supported") {
+        return "Original · no translation";
+      }
+      if (routing.status === "pending") {
+        return "Pending language";
+      }
+      if (routing.status === "awaiting_final") {
+        return "Awaiting final";
+      }
+      return routing.status.replace(/_/g, " ");
+    }
+
+    function renderSessionLanguageState(sessionState) {
+      if (!sessionState || !sessionState.speakers) {
+        return;
+      }
+      state.sessionState = sessionState;
+      const speakerState = sessionState.speakers[elements.speakerSelect.value];
+      if (speakerState) {
+        elements.languageValue.textContent = speakerState.currentUtteranceLanguage || "—";
+        elements.stabilizedValue.textContent =
+          speakerState.stabilizedCommunicationLanguage || "—";
+      }
+    }
+
+    function currentDispatcherProfile() {
+      return {
+        primaryLanguage: elements.primaryLanguage.value.trim(),
+        supportedLanguages: elements.supportedLanguages.value
+          .split(",")
+          .map((language) => language.trim())
+          .filter(Boolean)
+      };
+    }
+
+    async function submitDispatcherProfile() {
+      if (!state.connected || !state.serverSessionId) {
+        return;
+      }
+      try {
+        const result = await emitWithAck("language:profile", {
+          sessionId: state.serverSessionId,
+          profile: currentDispatcherProfile()
+        }, 5000);
+        renderSessionLanguageState(result.sessionState);
+        setError("");
+      } catch (error) {
+        setError(error.message);
+      }
+    }
+
+    async function submitLanguageOverride() {
+      if (!state.connected || !state.serverSessionId) {
+        return;
+      }
+      try {
+        const result = await emitWithAck("language:override", {
+          sessionId: state.serverSessionId,
+          speaker: elements.speakerSelect.value,
+          language: elements.languageOverride.value.trim() || null
+        }, 5000);
+        renderSessionLanguageState(result.sessionState);
+        setError("");
+      } catch (error) {
+        setError(error.message);
+      }
+    }
+
+    socket.on("connect", () => {
+      state.connected = true;
+      setConnectionStatus("Local server connected", "connected");
+      setError("");
+      updateControls();
+    });
+
+    socket.on("session:ready", (payload) => {
+      state.serverSessionId = payload && payload.sessionId ? payload.sessionId : null;
+      updateControls();
+      void submitDispatcherProfile();
+    });
+
+    socket.on("language:update", (result) => {
+      renderSessionLanguageState(result && result.sessionState);
+      if (result && result.languageState) {
+        elements.languageValue.textContent =
+          result.languageState.currentUtteranceLanguage || "—";
+        elements.stabilizedValue.textContent =
+          result.languageState.stabilizedCommunicationLanguage || "—";
+      }
+    });
+
+    socket.on("disconnect", () => {
+      state.connected = false;
+      state.serverSessionId = null;
+      setConnectionStatus("Disconnected", "problem");
+      updateControls();
+
+      if (state.recording) {
+        void stopRecording({ notifyServer: false, flush: false });
+      } else if (state.starting) {
+        state.startAttempt += 1;
+        state.starting = false;
+        const resources = state.resources;
+        void releaseAudioResources(resources, false).finally(updateControls);
+      }
+    });
+
+    socket.on("connect_error", () => {
+      state.connected = false;
+      setConnectionStatus("Server unavailable", "problem");
+      updateControls();
+      setError("Cannot reach the local demo server. Start it from the project root and reload this page.");
+    });
+
+    socket.on("transcript:update", updateTranscription);
+
+    socket.on("transcript:error", (error) => {
+      const message = error && error.message
+        ? error.message
+        : "The transcription service reported an error.";
+      setError(message);
+      setConnectionStatus("Transcription issue", "problem");
+
+      if (state.recording) {
+        void stopRecording({ notifyServer: true, flush: false });
+      } else if (state.starting) {
+        state.startAttempt += 1;
+        state.starting = false;
+        void releaseAudioResources(state.resources, false).finally(updateControls);
+      }
+    });
+
+    elements.startButton.addEventListener("click", () => {
+      void startRecording();
+    });
+
+    elements.primaryLanguage.addEventListener("change", () => {
+      void submitDispatcherProfile();
+    });
+    elements.supportedLanguages.addEventListener("change", () => {
+      void submitDispatcherProfile();
+    });
+    elements.languageOverride.addEventListener("change", () => {
+      void submitLanguageOverride();
+    });
+    elements.speakerSelect.addEventListener("change", () => {
+      elements.routingValue.textContent = "—";
+      const speakerState = state.sessionState
+        && state.sessionState.speakers
+        && state.sessionState.speakers[elements.speakerSelect.value];
+      if (speakerState) {
+        elements.languageValue.textContent = speakerState.currentUtteranceLanguage || "—";
+        elements.stabilizedValue.textContent =
+          speakerState.stabilizedCommunicationLanguage || "—";
+      }
+    });
+
+    elements.stopButton.addEventListener("click", () => {
+      void stopRecording();
+    });
+
+    elements.clearButton.addEventListener("click", () => {
+      state.finalSegments = [];
+      state.interimText = "";
+      elements.languageValue.textContent = "—";
+      elements.stabilizedValue.textContent = "—";
+      elements.confidenceValue.textContent = "—";
+      elements.routingValue.textContent = "—";
+      renderTranscript();
+    });
+
+    elements.copyButton.addEventListener("click", async () => {
+      const text = [...state.finalSegments.map((segment) => segment.text), state.interimText]
+        .filter(Boolean)
+        .join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        elements.copyButton.textContent = "Copied";
+        setTimeout(() => {
+          elements.copyButton.textContent = "Copy";
+        }, 1300);
+      } catch (error) {
+        setError("Clipboard access is unavailable in this browser.");
+      }
+    });
+
+    updateControls();
+    updateTranscriptControls();
+  </script>
+</body>
+</html>
