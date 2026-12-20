@@ -1,0 +1,89 @@
+.voice-panel {
+  margin-top: 24px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--voice-panel);
+}
+
+.voice-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.voice-heading h3 {
+  margin: 4px 0 0;
+  color: var(--text-h);
+  font-size: 18px;
+  font-weight: 650;
+}
+
+.voice-status {
+  max-width: 52%;
+  padding: 5px 9px;
+  border-radius: 99px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 650;
+  text-align: center;
+}
+
+.voice-status.connected {
+  background: #e7f7ed;
+  color: #197342;
+}
+
+.voice-panel .primary-button,
+.voice-control-button {
+  min-height: 40px;
+  margin-top: 18px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: white;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.voice-panel .primary-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.voice-help {
+  margin-top: 12px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.audio-transmission-status {
+  margin-top: 14px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.audio-transmission-status strong {
+  color: var(--text-h);
+}
+
+.audio-transmission-status.sending strong {
+  color: #197342;
+}
+
+.voice-error {
+  margin-top: 12px;
+  color: #b42332;
+  font-size: 13px;
+}
+
+.voice-panel audio {
+  display: block;
+  width: 100%;
+  margin: 16px 0 0;
+}
