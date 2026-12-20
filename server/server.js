@@ -1,10 +1,13 @@
+
 require("dotenv").config();
 
 const express = require("express");
 const cors = require("cors");
 const http = require("http");
 const { Server } = require("socket.io");
+
 const createRoomRoutes = require("./routes/roomRoutes");
+const visualMatchingRoute = require("./routes/visualMatchingRoute");
 const { registerRoomSocketHandlers } = require("./socket/roomSocket");
 const roomService = require("./services/roomService");
 
@@ -27,6 +30,12 @@ app.get("/api/health", (req, res) => {
 });
 
 app.use("/api/rooms", createRoomRoutes({ roomService, clientUrl }));
+app.use("/api/visual-match", visualMatchingRoute);
+
+io.on("connection", (socket) => {
+  console.log("Client connected:", socket.id);
+});
+
 registerRoomSocketHandlers(io, roomService);
 
 const PORT = process.env.PORT || 3000;

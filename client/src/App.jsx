@@ -1,3 +1,4 @@
+import CitizenPage from "./pages/CitizenPage.jsx";
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import VoiceCall from "./components/VoiceCall.jsx";
@@ -205,4 +206,12 @@ function App() {
   );
 }
 
-export default App;
+function Root() {
+  if (window.location.pathname === "/visual-demo") {
+    return <CitizenPage />;
+  }
+
+  return <App />;
+}
+
+export default Root;
