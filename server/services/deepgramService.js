@@ -5,6 +5,7 @@ const SPEAKERS = new Set(["dispatcher", "citizen"]);
 const MAX_BUFFERED_AUDIO_BYTES = 96000;
 const SHUTDOWN_TIMEOUT_MS = 5000;
 const CLOSE_STREAM_MESSAGE = JSON.stringify({ type: "CloseStream" });
+const LANGUAGE_HINTS_ENABLED_ENV = "DEEPGRAM_LANGUAGE_HINTS_ENABLED";
 
 const connections = new Map();
 
@@ -245,7 +246,7 @@ function createTranscriptionConnection(sessionId, speaker, callbacks = {}, optio
     vad_events: "true",
     endpointing: "300"
   });
-  if (speaker === "dispatcher" && options.languageHints !== undefined) {
+  if (options.languageHints !== undefined) {
     if (!Array.isArray(options.languageHints)) {
       throw new TypeError("languageHints must be an array.");
     }
@@ -253,7 +254,12 @@ function createTranscriptionConnection(sessionId, speaker, callbacks = {}, optio
       if (typeof languageHint !== "string" || languageHint.trim() === "") {
         throw new TypeError("Every language hint must be a non-empty language code.");
       }
-      query.append("language_hint", languageHint.trim());
+      if (
+        speaker === "dispatcher"
+        && process.env[LANGUAGE_HINTS_ENABLED_ENV] === "true"
+      ) {
+        query.append("language_hint", languageHint.trim());
+      }
     }
   }
 

@@ -909,6 +909,7 @@
       startedAt: 0,
       durationTimer: null,
       finalSegments: [],
+      finalSegmentsById: new Map(),
       interimText: "",
       stopPromise: null
     };
@@ -960,18 +961,31 @@
 
     function renderTranscript() {
       elements.finalTranscript.replaceChildren();
+      state.finalSegmentsById.clear();
       for (const segment of state.finalSegments) {
         const paragraph = document.createElement("p");
         paragraph.className = "transcript-line";
         paragraph.dir = "auto";
         paragraph.textContent = segment.text;
         elements.finalTranscript.appendChild(paragraph);
+        state.finalSegmentsById.set(segment.id, segment);
       }
 
       elements.interimTranscript.textContent = state.interimText;
       elements.interimTranscript.hidden = !state.interimText;
       updateTranscriptControls();
       elements.transcriptBody.scrollTop = elements.transcriptBody.scrollHeight;
+    }
+
+    function appendFinalSegment(segment) {
+      state.finalSegments.push(segment);
+      state.finalSegmentsById.set(segment.id, segment);
+
+      const paragraph = document.createElement("p");
+      paragraph.className = "transcript-line";
+      paragraph.dir = "auto";
+      paragraph.textContent = segment.text;
+      elements.finalTranscript.appendChild(paragraph);
     }
 
     function emitWithAck(eventName, payload, timeoutMs) {
@@ -1330,11 +1344,11 @@
       if (result.isFinal) {
         if (text.trim() && result.transcriptId) {
           const transcriptKey = `${result.sessionId || state.sessionId}:${result.transcriptId}`;
-          const existing = state.finalSegments.find((segment) => segment.id === transcriptKey);
+          const existing = state.finalSegmentsById.get(transcriptKey);
           if (existing) {
             existing.routing = result.routing || existing.routing;
           } else {
-            state.finalSegments.push({
+            appendFinalSegment({
               id: transcriptKey,
               text: text.trim(),
               speaker: result.speaker || state.activeSpeaker,
@@ -1348,7 +1362,10 @@
       } else if (!result.routingUpdate) {
         state.interimText = text;
       }
-      renderTranscript();
+      elements.interimTranscript.textContent = state.interimText;
+      elements.interimTranscript.hidden = !state.interimText;
+      updateTranscriptControls();
+      elements.transcriptBody.scrollTop = elements.transcriptBody.scrollHeight;
     }
 
     function describeRouting(routing) {
@@ -1524,6 +1541,7 @@
 
     elements.clearButton.addEventListener("click", () => {
       state.finalSegments = [];
+      state.finalSegmentsById.clear();
       state.interimText = "";
       elements.languageValue.textContent = "—";
       elements.stabilizedValue.textContent = "—";

@@ -147,6 +147,21 @@ test("missing language stays pending and is reevaluated without duplicating a fi
   assert.equal(reevaluated.routing.translationTargetLanguage, "en");
 });
 
+test("final transcript IDs are stable for duplicates and unique across sessions", () => {
+  const service = createLanguageService();
+  const input = finalTranscript("Same words.", "en", {
+    streamId: "same-stream",
+    start: 4,
+    duration: 1
+  });
+  const first = service.updateTranscription("identity-a", "dispatcher", input);
+  const duplicate = service.updateTranscription("identity-a", "dispatcher", input);
+  const secondSession = service.updateTranscription("identity-b", "dispatcher", input);
+
+  assert.equal(duplicate.transcriptId, first.transcriptId);
+  assert.notEqual(secondSession.transcriptId, first.transcriptId);
+});
+
 test("manual override immediately changes routing without replacing detected language", () => {
   const service = createLanguageService();
   setProfile(service, "manual-override", "en", ["en", "fr"]);
@@ -252,4 +267,31 @@ test("non-finite stabilization thresholds are rejected", () => {
     }),
     /Invalid language stabilization thresholds/
   );
+});
+
+test("pending utterances and duplicate-final records stay bounded", () => {
+  const service = createLanguageService({
+    maxPendingUtterances: 2,
+    maxFinalDedupeEntries: 2
+  });
+  setProfile(service, "bounded-state", "en", ["en"]);
+
+  const results = [0, 1, 2].map((index) => service.updateTranscription(
+    "bounded-state",
+    "citizen",
+    finalTranscript(`Unknown phrase ${index}`, null, {
+      streamId: "recording",
+      start: index,
+      duration: 1
+    })
+  ));
+  const evicted = results[2].routingUpdates.find(
+    (update) => update.transcriptId === results[0].transcriptId
+  );
+  const state = service.getSessionState("bounded-state");
+
+  assert.ok(evicted);
+  assert.equal(evicted.routing.reason, "pending_capacity_exceeded");
+  assert.equal(state.pendingUtteranceCount, 2);
+  assert.equal(state.finalDedupeEntryCount, 2);
 });

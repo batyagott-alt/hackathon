@@ -6,6 +6,8 @@ const DEFAULT_STABILIZATION = Object.freeze({
   minimumVotes: 3,
   minimumShare: 0.6
 });
+const DEFAULT_MAX_PENDING_UTTERANCES = 256;
+const DEFAULT_MAX_FINAL_DEDUPE_ENTRIES = 1024;
 
 function normalizeLanguageCode(value) {
   if (typeof value !== "string" || value.trim() === "") {
@@ -176,7 +178,22 @@ function getCommunicationLanguage(speakerState) {
 
 function createLanguageService(options = {}) {
   const thresholds = normalizeStabilizationOptions(options);
+  const maxPendingUtterances = options.maxPendingUtterances === undefined
+    ? DEFAULT_MAX_PENDING_UTTERANCES
+    : options.maxPendingUtterances;
+  const maxFinalDedupeEntries = options.maxFinalDedupeEntries === undefined
+    ? DEFAULT_MAX_FINAL_DEDUPE_ENTRIES
+    : options.maxFinalDedupeEntries;
+  if (
+    !Number.isInteger(maxPendingUtterances)
+    || maxPendingUtterances < 1
+    || !Number.isInteger(maxFinalDedupeEntries)
+    || maxFinalDedupeEntries < 1
+  ) {
+    throw new TypeError("Language service cache limits must be positive integers.");
+  }
   const sessions = new Map();
+  let nextTranscriptId = 1;
 
   function getSession(sessionId) {
     if (typeof sessionId !== "string" || sessionId.trim() === "") {
@@ -191,8 +208,7 @@ function createLanguageService(options = {}) {
         speakers: new Map(),
         pendingUtterances: new Map(),
         latestUtterances: new Map(),
-        finalTranscriptsByKey: new Map(),
-        nextTranscriptId: 1
+        finalTranscriptsByKey: new Map()
       };
       sessions.set(sessionId, session);
     }
@@ -239,8 +255,49 @@ function createLanguageService(options = {}) {
         dispatcher: snapshotSpeaker(session, "dispatcher"),
         citizen: snapshotSpeaker(session, "citizen")
       },
-      stabilization: { ...thresholds }
+      stabilization: { ...thresholds },
+      pendingUtteranceCount: session.pendingUtterances.size,
+      finalDedupeEntryCount: session.finalTranscriptsByKey.size
     };
+  }
+
+  function addPendingUtterance(session, utterance) {
+    let evictedUpdate = null;
+    if (
+      !session.pendingUtterances.has(utterance.transcriptId)
+      && session.pendingUtterances.size >= maxPendingUtterances
+    ) {
+      const oldest = session.pendingUtterances.values().next().value;
+      if (oldest) {
+        session.pendingUtterances.delete(oldest.transcriptId);
+        oldest.routing = oldest.routing.status === "pending"
+          ? {
+            ...oldest.routing,
+            reason: "pending_capacity_exceeded"
+          }
+          : {
+            ...oldest.routing,
+            ttsRequired: false,
+            ttsStatus: "target_stabilization_capacity_exceeded"
+          };
+        oldest.lastRouteSignature = routeSignature(oldest.routing);
+        evictedUpdate = makeRoutingUpdate(session, oldest, oldest.routing);
+      }
+    }
+
+    session.pendingUtterances.set(utterance.transcriptId, utterance);
+    return evictedUpdate;
+  }
+
+  function rememberFinalTranscript(session, key, result) {
+    session.finalTranscriptsByKey.set(key, {
+      ...result,
+      routingUpdates: []
+    });
+    while (session.finalTranscriptsByKey.size > maxFinalDedupeEntries) {
+      const oldestKey = session.finalTranscriptsByKey.keys().next().value;
+      session.finalTranscriptsByKey.delete(oldestKey);
+    }
   }
 
   function recordFinalLanguage(speakerState, language) {
@@ -436,6 +493,7 @@ function createLanguageService(options = {}) {
       originalText: utterance.originalText,
       text: utterance.originalText,
       isFinal: true,
+      speechFinal: utterance.speechFinal,
       routing: route,
       languageState: snapshotSpeaker(session, utterance.speaker),
       routingUpdate: true
@@ -451,13 +509,17 @@ function createLanguageService(options = {}) {
 
     const stillPending = route.status === "pending"
       || route.ttsStatus === "waiting_for_stable_target";
+    let evictedUpdate = null;
     if (stillPending) {
-      session.pendingUtterances.set(utterance.transcriptId, utterance);
+      evictedUpdate = addPendingUtterance(session, utterance);
     } else {
       session.pendingUtterances.delete(utterance.transcriptId);
     }
 
-    return changed ? makeRoutingUpdate(session, utterance, route) : null;
+    return [
+      evictedUpdate,
+      changed ? makeRoutingUpdate(session, utterance, route) : null
+    ].filter(Boolean);
   }
 
   function reevaluatePending(session, excludedTranscriptId = null) {
@@ -467,10 +529,7 @@ function createLanguageService(options = {}) {
         continue;
       }
 
-      const update = updateUtteranceRoute(session, utterance, true);
-      if (update) {
-        updates.push(update);
-      }
+      updates.push(...updateUtteranceRoute(session, utterance, true));
     }
     return updates;
   }
@@ -478,10 +537,7 @@ function createLanguageService(options = {}) {
   function reevaluateLatestUtterances(session) {
     const updates = [];
     for (const utterance of session.latestUtterances.values()) {
-      const update = updateUtteranceRoute(session, utterance, true);
-      if (update) {
-        updates.push(update);
-      }
+      updates.push(...updateUtteranceRoute(session, utterance, true));
     }
     return updates;
   }
@@ -578,7 +634,7 @@ function createLanguageService(options = {}) {
 
     speakerState.currentUtteranceLanguage = detectedLanguage;
     const transcriptId = isFinal && meaningful
-      ? `${speaker}-${session.nextTranscriptId++}`
+      ? `${speaker}-${nextTranscriptId++}`
       : null;
 
     if (isFinal && meaningful && detectedLanguage) {
@@ -587,12 +643,14 @@ function createLanguageService(options = {}) {
 
     let routing;
     let utterance = null;
+    const capacityUpdates = [];
     if (isFinal && meaningful) {
       utterance = {
         transcriptId,
         speaker,
         originalText,
         detectedLanguage,
+        speechFinal: transcription.speechFinal === true,
         lastRouteSignature: null,
         routing: null
       };
@@ -601,7 +659,10 @@ function createLanguageService(options = {}) {
       utterance.routing = routing;
       utterance.lastRouteSignature = routeSignature(routing);
       if (routing.status === "pending" || routing.ttsStatus === "waiting_for_stable_target") {
-        session.pendingUtterances.set(transcriptId, utterance);
+        const capacityUpdate = addPendingUtterance(session, utterance);
+        if (capacityUpdate) {
+          capacityUpdates.push(capacityUpdate);
+        }
       }
     } else {
       routing = {
@@ -616,7 +677,10 @@ function createLanguageService(options = {}) {
       };
     }
 
-    const routingUpdates = reevaluatePending(session, transcriptId);
+    const routingUpdates = [
+      ...capacityUpdates,
+      ...reevaluatePending(session, transcriptId)
+    ];
     const result = {
       sessionId,
       speaker,
@@ -634,7 +698,7 @@ function createLanguageService(options = {}) {
       routingUpdates
     };
     if (finalDedupeKey) {
-      session.finalTranscriptsByKey.set(finalDedupeKey, result);
+      rememberFinalTranscript(session, finalDedupeKey, result);
     }
     return result;
   }
