@@ -1,0 +1,50 @@
+.visual-guide__canvas {
+  display: flex;
+  min-height: 290px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 24px;
+  border: 1px solid var(--citizen-line, #e8f0f0);
+  border-radius: 17px;
+  background:
+    radial-gradient(circle at 50% 45%, rgba(218, 241, 235, 0.72), transparent 52%),
+    var(--citizen-canvas, #f7fbfa);
+}
+
+.visual-guide__media {
+  display: block;
+  width: min(100%, 400px);
+  max-height: 280px;
+  object-fit: contain;
+}
+
+video.visual-guide__media {
+  width: min(100%, 720px);
+  max-height: 420px;
+}
+
+.visual-guide__media-error {
+  margin: 0;
+  color: #a64c4c;
+  font-size: 14px;
+  text-align: center;
+}
+
+@media (max-width: 800px) {
+  .visual-guide__canvas {
+    min-height: 270px;
+  }
+}
+
+@media (max-width: 540px) {
+  .visual-guide__canvas {
+    min-height: 230px;
+    padding: 18px;
+  }
+
+  .visual-guide__media {
+    max-height: 230px;
+  }
+}

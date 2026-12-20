@@ -1,0 +1,288 @@
+[
+  {
+    "id": "p01",
+    "language": "he",
+    "category": "positive",
+    "expectedMediaId": "demo-phone-link",
+    "text": "פתח את הקישור שקיבלת בטלפון"
+  },
+  {
+    "id": "p02",
+    "language": "en",
+    "category": "positive",
+    "tags": ["indirect"],
+    "expectedMediaId": "demo-raise-hand",
+    "text": "Show me that you're ready by lifting a hand."
+  },
+  {
+    "id": "p03",
+    "language": "ar",
+    "category": "positive",
+    "expectedMediaId": "demo-point-to-door",
+    "text": "أشر بإصبعك نحو الباب"
+  },
+  {
+    "id": "p04",
+    "language": "es",
+    "category": "positive",
+    "expectedMediaId": "demo-sit-on-chair",
+    "text": "Siéntate en la silla, por favor."
+  },
+  {
+    "id": "p05",
+    "language": "fr",
+    "category": "positive",
+    "expectedMediaId": "demo-arrow-right",
+    "text": "Suivez la flèche vers la droite."
+  },
+  {
+    "id": "p06",
+    "language": "ru",
+    "category": "positive",
+    "expectedMediaId": "demo-stand-up-chair",
+    "text": "Поднимитесь со стула и встаньте рядом с ним."
+  },
+  {
+    "id": "p07",
+    "language": "he",
+    "category": "positive",
+    "expectedMediaId": "demo-wave-hand",
+    "text": "נופף ביד מצד לצד כדי לברך"
+  },
+  {
+    "id": "p08",
+    "language": "en",
+    "category": "positive",
+    "expectedMediaId": "demo-point-window",
+    "text": "Point toward the window, please."
+  },
+  {
+    "id": "p09",
+    "language": "ar",
+    "category": "positive",
+    "expectedMediaId": "demo-arrow-left",
+    "text": "اتبع السهم المتجه إلى اليسار"
+  },
+  {
+    "id": "p10",
+    "language": "es",
+    "category": "positive",
+    "tags": ["typo"],
+    "expectedMediaId": "demo-open-door",
+    "text": "Abre la puetra."
+  },
+  {
+    "id": "p11",
+    "language": "fr",
+    "category": "positive",
+    "expectedMediaId": "demo-close-door",
+    "text": "Fermez la porte."
+  },
+  {
+    "id": "p12",
+    "language": "en",
+    "category": "positive",
+    "tags": ["indirect", "synonym"],
+    "expectedMediaId": "demo-walk-forward",
+    "text": "Go straight ahead."
+  },
+  {
+    "id": "p13",
+    "language": "ru",
+    "category": "positive",
+    "expectedMediaId": "demo-walk-backward",
+    "text": "Сделайте шаг назад."
+  },
+  {
+    "id": "p14",
+    "language": "he",
+    "category": "positive",
+    "expectedMediaId": "demo-turn-left",
+    "text": "פנה שמאלה"
+  },
+  {
+    "id": "p15",
+    "language": "es",
+    "category": "positive",
+    "expectedMediaId": "demo-turn-right",
+    "text": "Gira hacia la derecha."
+  },
+  {
+    "id": "p16",
+    "language": "fr",
+    "category": "positive",
+    "tags": ["synonym"],
+    "expectedMediaId": "demo-pick-up-box",
+    "text": "Soulevez la boîte du sol."
+  },
+  {
+    "id": "p17",
+    "language": "ar",
+    "category": "positive",
+    "expectedMediaId": "demo-put-down-box",
+    "text": "ضع الصندوق على الأرض"
+  },
+  {
+    "id": "p18",
+    "language": "en",
+    "category": "positive",
+    "tags": ["indirect"],
+    "expectedMediaId": "demo-hold-glass",
+    "text": "Keep the glass in your hand."
+  },
+  {
+    "id": "p19",
+    "language": "ru",
+    "category": "positive",
+    "expectedMediaId": "demo-drink-water",
+    "text": "Сделайте глоток воды."
+  },
+  {
+    "id": "p20",
+    "language": "en",
+    "category": "positive",
+    "tags": ["typo", "synonym"],
+    "expectedMediaId": "demo-phone-call",
+    "text": "Pleese call someone using the phone."
+  },
+  {
+    "id": "n01",
+    "language": "he",
+    "category": "negation",
+    "expectedMediaId": null,
+    "text": "אל תפתח את הקישור בטלפון."
+  },
+  {
+    "id": "n02",
+    "language": "en",
+    "category": "negation",
+    "expectedMediaId": null,
+    "text": "Don't raise your hand."
+  },
+  {
+    "id": "n03",
+    "language": "ar",
+    "category": "negation",
+    "expectedMediaId": null,
+    "text": "لا تشر إلى الباب."
+  },
+  {
+    "id": "n04",
+    "language": "es",
+    "category": "negation",
+    "expectedMediaId": null,
+    "text": "No te sientes en la silla."
+  },
+  {
+    "id": "n05",
+    "language": "fr",
+    "category": "negation",
+    "expectedMediaId": null,
+    "text": "Ne fermez pas la porte."
+  },
+  {
+    "id": "n06",
+    "language": "ru",
+    "category": "negation",
+    "expectedMediaId": null,
+    "text": "Не поворачивайтесь направо."
+  },
+  {
+    "id": "n07",
+    "language": "ru",
+    "category": "negation",
+    "expectedMediaId": null,
+    "text": "Не поднимайте коробку."
+  },
+  {
+    "id": "c01",
+    "language": "en",
+    "category": "contradiction",
+    "expectedMediaId": null,
+    "text": "Sit on the chair and stand up at the same time."
+  },
+  {
+    "id": "c02",
+    "language": "he",
+    "category": "contradiction",
+    "expectedMediaId": null,
+    "text": "פנה שמאלה וימינה בו־זמנית."
+  },
+  {
+    "id": "c03",
+    "language": "es",
+    "category": "contradiction",
+    "expectedMediaId": null,
+    "text": "Abre y cierra la puerta al mismo tiempo."
+  },
+  {
+    "id": "c04",
+    "language": "fr",
+    "category": "contradiction",
+    "expectedMediaId": null,
+    "text": "Soulevez et déposez la boîte exactement en même temps."
+  },
+  {
+    "id": "c05",
+    "language": "ar",
+    "category": "contradiction",
+    "expectedMediaId": null,
+    "text": "ارفع يدك وأبقها منخفضة في الوقت نفسه."
+  },
+  {
+    "id": "c06",
+    "language": "ru",
+    "category": "contradiction",
+    "expectedMediaId": null,
+    "text": "Идите вперед и назад одновременно."
+  },
+  {
+    "id": "c07",
+    "language": "en",
+    "category": "contradiction",
+    "expectedMediaId": null,
+    "text": "Point toward the door and away from the door at once."
+  },
+  {
+    "id": "u01",
+    "language": "he",
+    "category": "unrelated",
+    "expectedMediaId": null,
+    "text": "מה מזג האוויר מחר?"
+  },
+  {
+    "id": "u02",
+    "language": "en",
+    "category": "unrelated",
+    "expectedMediaId": null,
+    "text": "Turn on the bedroom light."
+  },
+  {
+    "id": "u03",
+    "language": "ar",
+    "category": "unrelated",
+    "expectedMediaId": null,
+    "text": "كم الساعة الآن؟"
+  },
+  {
+    "id": "u04",
+    "language": "es",
+    "category": "unrelated",
+    "expectedMediaId": null,
+    "text": "¿Dónde está el supermercado más cercano?"
+  },
+  {
+    "id": "u05",
+    "language": "fr",
+    "category": "unrelated",
+    "expectedMediaId": null,
+    "text": "Quel est mon nom?"
+  },
+  {
+    "id": "u06",
+    "language": "ru",
+    "category": "unrelated",
+    "expectedMediaId": null,
+    "text": "Мне нужен прогноз погоды на завтра."
+  }
+]
