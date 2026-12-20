@@ -1,5 +1,88 @@
 export const MAX_TRANSCRIPT_HISTORY = 200
 const MAX_INTERIM_TRANSCRIPTS = 16
+const LANGUAGE_SPEAKERS = ['dispatcher', 'citizen']
+
+function isSpeakerLanguageState(speaker, state) {
+  return state !== null
+    && typeof state === 'object'
+    && !Array.isArray(state)
+    && state.speaker === speaker
+}
+
+function extractLanguageStates(payload, expectedSessionId) {
+  if (
+    !payload
+    || typeof payload !== 'object'
+    || Array.isArray(payload)
+    || typeof expectedSessionId !== 'string'
+    || expectedSessionId.trim() === ''
+  ) {
+    return null
+  }
+
+  const sessionState = payload.sessionState
+  if (
+    sessionState !== undefined
+    && (!sessionState || typeof sessionState !== 'object' || Array.isArray(sessionState))
+  ) {
+    return null
+  }
+  const outerSessionId = payload.sessionId
+  const innerSessionId = sessionState?.sessionId
+  if (
+    (outerSessionId !== undefined && outerSessionId !== expectedSessionId)
+    || (innerSessionId !== undefined && innerSessionId !== expectedSessionId)
+    || (outerSessionId === undefined && innerSessionId === undefined)
+  ) {
+    return null
+  }
+
+  const speakers = sessionState?.speakers || payload.speakers
+  if (speakers !== undefined) {
+    if (!speakers || typeof speakers !== 'object' || Array.isArray(speakers)) {
+      return null
+    }
+    if (!LANGUAGE_SPEAKERS.every((speaker) => (
+      isSpeakerLanguageState(speaker, speakers[speaker])
+    ))) {
+      return null
+    }
+    return speakers
+  }
+
+  const languageState = payload.languageState
+  if (
+    languageState
+    && LANGUAGE_SPEAKERS.includes(languageState.speaker)
+    && isSpeakerLanguageState(languageState.speaker, languageState)
+  ) {
+    return { [languageState.speaker]: languageState }
+  }
+  return null
+}
+
+function areSameLanguageStates(left, right) {
+  return LANGUAGE_SPEAKERS.every((speaker) => {
+    const previous = left[speaker]
+    const incoming = right[speaker]
+    if (previous === incoming) return true
+    if (!previous || !incoming) return previous === incoming
+    const previousKeys = Object.keys(previous)
+    return previousKeys.length === Object.keys(incoming).length
+      && previousKeys.every((key) => Object.is(previous[key], incoming[key]))
+  })
+}
+
+export function mergeLanguageUpdate(current, payload, expectedSessionId) {
+  if (!current || typeof current !== 'object' || Array.isArray(current)) {
+    return current
+  }
+  const incomingStates = extractLanguageStates(payload, expectedSessionId)
+  if (!incomingStates) return current
+
+  const merged = { ...current, ...incomingStates }
+  return areSameLanguageStates(current, merged) ? current : merged
+}
 
 function isFinalWithId(item) {
   return item.isFinal === true

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createInstructionAudioPlayer } from '../services/instructionAudioPlayer.js'
 import {
+  mergeLanguageUpdate,
   MAX_TRANSCRIPT_HISTORY,
   updateTranscriptHistory
 } from '../services/transcriptState.js'
@@ -33,12 +34,6 @@ function areSameFields(left, right) {
   const keys = Object.keys(left)
   return keys.length === Object.keys(right).length
     && keys.every((key) => Object.is(left[key], right[key]))
-}
-
-function areSameLanguageStates(left, right) {
-  return ['dispatcher', 'citizen'].every((role) => (
-    areSameFields(left[role], right[role])
-  ))
 }
 
 function putBoundedResult(current, id, result) {
@@ -128,12 +123,16 @@ export function useTranscript({ socket, sessionId, speaker }) {
       })
     }
     const handleLanguage = (result) => {
-      if (!isForSession(result, sessionId) || !result?.sessionState?.speakers) return
-      updateSessionState((current) => (
-        areSameLanguageStates(current.languageStates, result.sessionState.speakers)
+      updateSessionState((current) => {
+        const languageStates = mergeLanguageUpdate(
+          current.languageStates,
+          result,
+          sessionId
+        )
+        return languageStates === current.languageStates
           ? current
-          : { ...current, languageStates: result.sessionState.speakers }
-      ))
+          : { ...current, languageStates }
+      })
     }
     const handleTranslation = (result) => {
       if (!isForSession(result, sessionId) || !result?.transcriptId) return
