@@ -7,7 +7,9 @@ function createInstructionCoordinator({
   getRoomStatus,
   emitToRole,
   allowAutomaticMode = false,
-  onMatchingError = (error) => console.error("Visual instruction matching failed:", error)
+  onMatchingError = (error) => console.error("Visual instruction matching failed:", error),
+  onInstructionResult = () => {},
+  onInstructionResultError = (error) => console.error("Instruction publication failed:", error)
 }) {
   for (const [name, dependency] of Object.entries({
     handleTranscript,
@@ -23,6 +25,27 @@ function createInstructionCoordinator({
 
   const sessions = new Map();
   const notificationQueues = new Map();
+  let instructionResultHandler = onInstructionResult;
+
+  if (typeof instructionResultHandler !== "function") {
+    throw new TypeError("onInstructionResult must be a function.");
+  }
+  if (typeof onInstructionResultError !== "function") {
+    throw new TypeError("onInstructionResultError must be a function.");
+  }
+
+  function setInstructionResultHandler(handler) {
+    if (typeof handler !== "function") {
+      throw new TypeError("Instruction result handler must be a function.");
+    }
+    const previousHandler = instructionResultHandler;
+    instructionResultHandler = handler;
+    return () => {
+      if (instructionResultHandler === handler) {
+        instructionResultHandler = previousHandler;
+      }
+    };
+  }
 
   function getSession(sessionId) {
     let session = sessions.get(sessionId);
@@ -176,6 +199,11 @@ function createInstructionCoordinator({
       session.instructionText = "";
       session.matchStatus = "idle";
       session.candidate = null;
+      try {
+        await instructionResultHandler(result);
+      } catch (error) {
+        onInstructionResultError(error, { sessionId, result });
+      }
       await clearCitizenVisualization(sessionId, cancelledId, "instruction-cancelled");
       return result;
     }
@@ -224,6 +252,11 @@ function createInstructionCoordinator({
     const revision = ++session.matchRevision;
     session.matchStatus = "matching";
     const instructionId = result.instructionId;
+    try {
+      await instructionResultHandler(result);
+    } catch (error) {
+      onInstructionResultError(error, { sessionId, result });
+    }
 
     let match;
     try {
@@ -438,6 +471,7 @@ function createInstructionCoordinator({
     disconnectSession,
     getMode,
     processTranscript,
+    setInstructionResultHandler,
     setMode
   };
 }

@@ -36,7 +36,8 @@ function getDispatcherParticipant(socket, roomService) {
 function registerVisualInstructionSocketHandlers(
   io,
   roomService,
-  coordinator
+  coordinator,
+  { cancelInstruction } = {}
 ) {
   io.on("connection", (socket) => {
     socket.on("visual:mode:get", (acknowledge) => {
@@ -115,6 +116,12 @@ function registerVisualInstructionSocketHandlers(
           participant.sessionId,
           payload?.instructionId
         );
+        if (typeof cancelInstruction === "function") {
+          cancelInstruction(io, {
+            sessionId: participant.sessionId,
+            instructionId: payload?.instructionId
+          });
+        }
         respond({ ok: true, ...result });
       } catch (requestError) {
         respond(
@@ -123,13 +130,6 @@ function registerVisualInstructionSocketHandlers(
             requestError.message || "Could not cancel the visualization."
           )
         );
-      }
-    });
-
-    socket.on("room:end", () => {
-      const participant = socket.data.participant;
-      if (participant) {
-        coordinator.closeSession(participant.sessionId, "room-ending");
       }
     });
 

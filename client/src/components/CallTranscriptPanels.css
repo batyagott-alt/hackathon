@@ -1,0 +1,251 @@
+.call-transcript-panels {
+  display: grid;
+  gap: 18px;
+  margin-top: 24px;
+}
+
+.call-transcript-panels .panel {
+  overflow: hidden;
+}
+
+.call-transcript-panels .transcript-panel {
+  min-height: 280px;
+  padding: 0;
+}
+
+.call-transcript-panels .transcript-heading,
+.call-transcript-panels .panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.call-transcript-panels .transcript-heading {
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--border);
+}
+
+.call-transcript-panels .transcript-heading h2,
+.call-transcript-panels .language-panel h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.call-transcript-panels .transcript-actions,
+.call-transcript-panels .instruction-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.call-transcript-panels .button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-h);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.call-transcript-panels .button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.call-transcript-panels .button-secondary {
+  border-color: #d7d1ff;
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+
+.call-transcript-panels .button-quiet {
+  color: var(--text);
+}
+
+.call-transcript-panels .transcript-list {
+  max-height: 520px;
+  overflow: auto;
+}
+
+.call-transcript-panels .transcript-empty {
+  display: grid;
+  min-height: 210px;
+  place-content: center;
+  justify-items: center;
+  padding: 20px;
+  text-align: center;
+}
+
+.call-transcript-panels .transcript-empty p {
+  margin: 12px 0 5px;
+  color: var(--text-h);
+  font-weight: 650;
+}
+
+.call-transcript-panels .transcript-empty small,
+.call-transcript-panels .muted-copy {
+  color: var(--text);
+}
+
+.call-transcript-panels .transcript-card {
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--border);
+}
+
+.call-transcript-panels .transcript-card.is-interim {
+  background: #fafaff;
+}
+
+.call-transcript-panels .transcript-meta,
+.call-transcript-panels .routing-note,
+.call-transcript-panels .audio-result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.call-transcript-panels .transcript-meta {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.call-transcript-panels .transcript-original {
+  margin: 10px 0 0;
+  color: var(--text-h);
+  white-space: pre-wrap;
+}
+
+.call-transcript-panels .routing-note,
+.call-transcript-panels .translation-result,
+.call-transcript-panels .instruction-association {
+  margin-top: 12px;
+  padding: 11px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.call-transcript-panels .translation-result {
+  border-left: 3px solid var(--accent);
+}
+
+.call-transcript-panels .instruction-association {
+  border-left: 3px solid #d59a42;
+}
+
+.call-transcript-panels .translation-result p,
+.call-transcript-panels .instruction-association p {
+  margin: 6px 0 10px;
+}
+
+.call-transcript-panels .audio-result {
+  margin-top: 10px;
+}
+
+.call-transcript-panels .audio-result audio {
+  width: min(280px, 100%);
+}
+
+.call-transcript-panels .language-panel {
+  padding: 22px;
+}
+
+.call-transcript-panels .role-pill {
+  padding: 5px 9px;
+  border-radius: 99px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.call-transcript-panels .profile-form,
+.call-transcript-panels .language-states {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.call-transcript-panels .profile-form label,
+.call-transcript-panels .override-control {
+  display: grid;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.call-transcript-panels .profile-form select,
+.call-transcript-panels .profile-form input,
+.call-transcript-panels .override-control select {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--text-h);
+  font: inherit;
+}
+
+.call-transcript-panels .profile-form button {
+  justify-self: start;
+}
+
+.call-transcript-panels .language-state {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.call-transcript-panels .language-state strong {
+  color: var(--text-h);
+  text-align: right;
+}
+
+.call-transcript-panels .language-state small {
+  grid-column: 1 / -1;
+}
+
+.call-transcript-panels .override-control {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.call-transcript-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border: 1px solid #f1c8cc;
+  border-radius: 8px;
+  color: #a3212d;
+  background: #fff6f6;
+  font-size: 14px;
+}
+
+.call-transcript-error button {
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font-size: 20px;
+}
+
+@media (max-width: 560px) {
+  .call-transcript-panels .transcript-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 16px;
+  }
+
+  .call-transcript-panels .transcript-card {
+    padding: 14px 16px;
+  }
+}

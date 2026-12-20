@@ -2,6 +2,7 @@ import CitizenPage from "./pages/CitizenPage.jsx";
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import CitizenCallVisual from "./components/CitizenCallVisual.jsx";
+import CallTranscriptPanels from "./components/CallTranscriptPanels.jsx";
 import DispatcherVisualPanel from "./components/DispatcherVisualPanel.jsx";
 import VoiceCall from "./components/VoiceCall.jsx";
 import "./App.css";
@@ -210,6 +211,15 @@ function App() {
                 socket={socket}
                 sessionId={room.sessionId}
                 roomStatus={room.status}
+              />
+            )}
+          {socket && room && room.status !== "ended" &&
+            ["dispatcher", "citizen"].includes(connectionInfo.role) && (
+              <CallTranscriptPanels
+                key={`${room.sessionId}:${connectionInfo.role}`}
+                socket={socket}
+                sessionId={room.sessionId}
+                speaker={connectionInfo.role}
               />
             )}
           {room?.status !== "ended" && room && (

@@ -1,123 +1,38 @@
 # LiveAid speech and language integration
 
-This integration leaves the existing `server.js` and `App.jsx` untouched.
-Production code can use the transcript hook and UI components without importing
-the Developer 2 preview.
+The production server attaches transcript handling to the authenticated room
+Socket.IO connection. The production room UI now uses the same socket for voice,
+visual assistance, transcript, translation, language controls, and TTS.
 
-## Production client imports
+## Production client wiring
 
-Developer 1 can attach transcript functionality to the existing shared
-Socket.IO connection and render the transcript panel:
-
-```jsx
-import { useTranscript } from "./hooks/useTranscript.js";
-import TranscriptPanel from "./components/TranscriptPanel.jsx";
-
-function LiveConversation({ socket, sessionId, speaker }) {
-  const live = useTranscript({ socket, sessionId, speaker });
-
-  return (
-    <TranscriptPanel
-      transcripts={live.transcripts}
-      translations={live.translations}
-      translationErrors={live.translationErrors}
-      instructions={live.instructions}
-      speaker={speaker}
-      onClear={live.clearTranscripts}
-      onConfirmSpeech={live.confirmSpeech}
-      onApproveInstruction={live.approveInstruction}
-      onCancelInstruction={live.cancelInstruction}
-    />
-  );
-}
-```
-
-Call `useTranscript` once for a given socket/session/speaker. Pass its state and
-callbacks to child components rather than mounting a second hook instance;
-each instance owns its own listeners and instruction player.
-
-`useTranscript({ socket, sessionId, speaker })` subscribes to the existing
-Socket.IO instance. It does not create, connect, disconnect, or take ownership
-of that socket. On cleanup it calls `socket.off(event, itsOwnListener)` only
-for handlers it registered. `speaker` must be `"dispatcher"` or `"citizen"`.
-
-Developer 4 can import the language-profile UI. The parent passes through
-`languageState` and `onOverride` from the single `useTranscript` instance; this
-avoids adding duplicate socket listeners or audio players. The profile update
-remains an ordinary application event:
+`client/src/App.jsx` passes its existing room socket, session ID, and
+authenticated role to `CallTranscriptPanels` while the room is active. The
+component creates one `useTranscript` instance and renders `TranscriptPanel`
+and `LanguageProfilePanel` for both roles. The dispatcher can update the
+language profile and approve/cancel instructions; the citizen sees transcripts,
+translations, and detected language state without dispatcher controls.
 
 ```jsx
-import { useState } from "react";
-import LanguageProfilePanel from "./components/LanguageProfilePanel.jsx";
-
-const languageOptions = ["en", "es", "fr", "he", "tr"];
-
-function DispatcherLanguageSettings({
-  socket,
-  sessionId,
-  languageState,
-  onOverride
-}) {
-  const speaker = "dispatcher";
-  const [profile, setProfile] = useState({
-    primaryLanguage: "en",
-    supportedLanguages: ["en", "fr", "he"]
-  });
-
-  function updateProfile(nextProfile) {
-    setProfile(nextProfile);
-    socket.emit("language:profile", { sessionId, profile: nextProfile }, (result) => {
-      if (!result?.ok) console.error("Language profile update failed.");
-    });
-  }
-
-  return (
-    <LanguageProfilePanel
-      speaker={speaker}
-      profile={profile}
-      languageState={languageState}
-      languageOptions={languageOptions}
-      onProfileChange={updateProfile}
-      onOverride={onOverride}
-    />
-  );
-}
+<CallTranscriptPanels
+  socket={socket}
+  sessionId={room.sessionId}
+  speaker={connectionInfo.role}
+/>
 ```
 
-The parent wires the two components to its one hook instance:
+`useTranscript` subscribes only to the supplied socket; it does not create,
+connect, or disconnect a socket or microphone. Its listeners are removed on
+component cleanup. Dispatcher language profiles are sent through
+`language:profile` on initial connection, profile change, and reconnection.
+Citizen views do not send a profile.
 
-```jsx
-const live = useTranscript({ socket, sessionId, speaker });
-return (
-  <>
-    <TranscriptPanel
-      transcripts={live.transcripts}
-      translations={live.translations}
-      translationErrors={live.translationErrors}
-      instructions={live.instructions}
-      speaker={speaker}
-      onClear={live.clearTranscripts}
-      onConfirmSpeech={live.confirmSpeech}
-      onApproveInstruction={live.approveInstruction}
-      onCancelInstruction={live.cancelInstruction}
-    />
-    <DispatcherLanguageSettings
-      socket={socket}
-      sessionId={sessionId}
-      languageState={live.languageStates}
-      onOverride={live.overrideLanguage}
-    />
-  </>
-);
-```
-
-`TranscriptPanel` expects `transcripts`, `translations`, optional
-`translationErrors`, `instructions`, `speaker`, `onClear`,
-`onConfirmSpeech`, `onApproveInstruction`, and `onCancelInstruction`.
-`LanguageProfilePanel` expects `speaker`, `profile`, `languageState`,
-`languageOptions`, `onProfileChange`, and `onOverride`.
-The shared application may supply its own styling; neither component depends
-on `Developer2Preview.jsx`.
+The existing actions preserve server approval requirements: translated speech
+uses the dispatcher's **Confirm and prepare speech** control, and instruction
+audio uses **Approve instruction audio**. The instruction player handles only
+server-delivered `instruction:audio`; automatic visual mode does not approve or
+start TTS. The App keeps the visual assistance components mounted alongside
+these panels, and `/visual-demo` continues to use its standalone page.
 
 ## Production server services
 
@@ -136,22 +51,27 @@ on `Developer2Preview.jsx`.
   translation matching, and instruction-specific TTS state.
 - `server/socket/transcriptSocket.js` validates participant context, routes
   existing transcript/translation events, and enforces instruction state.
+- `server/services/transcriptInstructionBridge.js` owns one server-wide
+  finalized-transcript subscription and coordinates audio draining and
+  permanent cleanup. Recognition results retain the existing stale-analysis
+  protection when model requests complete out of order.
+- `server/server.js` registers `registerTranscriptSocket` only after
+  `room:join` validates the participant token. It derives `participantId`
+  server-side from the authenticated session and role; clients cannot choose
+  the transcription identity.
+
+The existing PCM stream is consumed from `audio:start`, `audio:chunk`, and
+`audio:end` on the room's existing socket. The audio format and event payloads
+are unchanged. Room signaling validates chunks while the transcript socket
+forwards each chunk once to transcription. Room termination waits for stream
+closure and a bounded drain of pending finalized-transcript processing.
 
 ## Reconnection and session lifecycle
 
-Register each authenticated Socket.IO connection with its existing session and
-participant identity:
-
-```js
-const {
-  registerTranscriptSocket,
-  endTranscriptionSession
-} = require("./socket/transcriptSocket");
-
-const unregister = registerTranscriptSocket(io, socket, {
-  reconnectionGracePeriodMs: 30_000
-});
-```
+In production, the authenticated room-join flow registers each socket
+internally. Applications must not set `socket.data.liveAidParticipant`, call
+`registerTranscriptSocket` themselves, or send participant identity fields
+from the client.
 
 `reconnectionGracePeriodMs` is optional (default `30_000`) and can also be set
 for the server process with `LIVEAID_RECONNECTION_GRACE_PERIOD_MS`. A temporary
@@ -199,39 +119,21 @@ streams, language state, transcript history, translations, TTS, instructions,
 pending TTS timers, participant state, and the reconnection timer. It
 disconnects session sockets and rejects late reconnects. A bounded in-memory
 tombstone cache prevents recently ended sessions from being reopened. Call
-this function only for permanent termination; use socket disconnect for
-temporary participant loss.
+this function only for permanent termination; production room termination
+invokes it after draining final transcripts. The transcription session's
+`session:cleaned` lifecycle event also ends the room when the reconnection
+grace period expires. Use socket disconnect for temporary participant loss.
 
-## Developer 3 transcript subscription
+## Instruction detection and handoff
 
-Developer 3 should subscribe to final transcript events using the existing
-service API. Every final transcript includes the agreed fields; interim
-transcripts may have a null `transcriptId`. Speech boundaries remain separate
-events and are emitted even when no new transcript text accompanies them.
-
-```js
-const { transcriptionService } =
-  require("./services/transcriptionService");
-
-const unsubscribe = transcriptionService.subscribeTranscripts(
-  (transcript) => {
-    // Final transcript IDs are stable for duplicates and unique across sessions.
-    consumeTranscript(transcript);
-  },
-  { sessionId, finalizedOnly: true }
-);
-
-const unsubscribeSpeechStart = transcriptionService.on(
-  "speech:start",
-  (event) => consumeSpeechBoundary(event)
-);
-const unsubscribeSpeechEnd = transcriptionService.on(
-  "speech:end",
-  (event) => consumeSpeechBoundary(event)
-);
-
-// Call all three returned functions when the session is disposed.
-```
+The server installs exactly one finalized-transcript subscription through
+`transcriptInstructionBridge.js` and forwards final records to
+`instructionWorkflow.processTranscript()`. Existing transcript-handler
+revision checks discard stale analysis results when model requests complete
+out of order. The coordinator's single recognition result is shared with
+visual matching and `publishInstruction`/`cancelInstruction`; do not add a
+second instruction detector subscription. Interim transcripts are not passed
+to instruction detection. Speech boundaries remain separate events.
 
 The final transcript shape remains:
 
@@ -253,12 +155,21 @@ Existing Socket.IO event names are unchanged, including `transcript:update`,
 `speech:start`, `speech:end`, `instruction:update`, `instruction:audio`, and
 `instruction:cancelled`.
 
-## Developer 3 instruction handoff and replacement
+## Internal instruction handoff contract
 
-The current handoff fields alone do not identify which active instruction a
-new instruction replaces. Developer 3 must include the additional
-`replacesInstructionId` field when publishing a replacement. Do not infer
-order from `instructionId` strings.
+The production server bridge invokes this existing internal contract with the
+same recognized `sessionId`, `instructionId`, `transcriptIds`, and `text` for
+visual matching and instruction TTS. It passes `replacesInstructionId` when
+the prior instruction is still active in TTS; already-cancelled instructions
+are not named as active replacements. It routes detected cancellation to
+both cleanup paths. A visual cancellation also cancels the matching pending
+TTS instruction.
+Automatic visual mode only changes display behavior; it never approves or
+starts TTS. Existing dispatcher approval for TTS remains required.
+
+Do not infer replacement order from `instructionId` strings. The detector
+provides `replacesInstructionId` explicitly, and the bridge preserves it when
+the instruction remains active in TTS.
 
 ```js
 const {
@@ -316,6 +227,12 @@ No translation is fabricated and no additional provider is called.
 
 Production integration components:
 
+- `client/src/App.jsx` — owns the room socket and mounts the in-call panels.
+- `client/src/components/CallTranscriptPanels.jsx` and
+  `client/src/components/CallTranscriptPanels.css` — compose the transcript
+  and language UI around one hook instance.
+- `client/src/services/callLanguageProfile.js` — reapplies dispatcher profile
+  state on the existing socket after connection or reconnection.
 - `client/src/hooks/useTranscript.js` — reusable hook for an existing socket.
 - `client/src/services/transcriptState.js` — session/speaker/stream-scoped
   interim state and bounded final transcript history.
@@ -375,10 +292,21 @@ and is not persisted.
 
 ## Validation
 
-Run the mock-only backend suite from the project root:
+Run the mock-only server suite and client checks:
 
 ```powershell
-node --test .\server\tests\*.test.js
+Set-Location .\server
+$tests = Get-ChildItem .\tests\*.test.js |
+  Where-Object { $_.Name -ne "visualMatching.test.js" } |
+  ForEach-Object { $_.FullName }
+node --test $tests
+Set-Location ..\client
+npm test
+npm run lint
+npm run build
 ```
 
-The tests stub Deepgram and Azure boundaries; they do not make paid API calls.
+Tests mock the external Deepgram, Azure, and AI dependencies; Socket.IO
+integration tests use real local clients. They do not make paid API calls.
+`visualMatching.test.js` loads the external matching model and is run
+separately when its model dependency is available.

@@ -242,7 +242,10 @@ test("end-to-end visual instruction flow uses mocked AI and real Socket.IO clien
     }
   });
 
-  registerRoomSocketHandlers(io, roomService, { endTimeoutMs: 30 });
+  registerRoomSocketHandlers(io, roomService, {
+    endTimeoutMs: 30,
+    onRoomEnded: (sessionId) => coordinator.closeSession(sessionId, "room-ending")
+  });
   registerVisualInstructionSocketHandlers(io, roomService, coordinator);
 
   t.after(async () => {

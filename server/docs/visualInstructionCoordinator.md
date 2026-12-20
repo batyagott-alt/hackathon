@@ -1,14 +1,21 @@
 # Visual instruction coordination
 
 The visual workflow is coordinated server-side and does not add a transcript
-Socket.IO or HTTP endpoint. The future speech/transcription integration calls
-`processTranscript(transcript)` on the internal coordinator exported by
-`services/instructionWorkflow.js`. It accepts the existing
-`transcriptHandler` input shape only while the matching room is active.
+Socket.IO or HTTP endpoint. `server/services/transcriptInstructionBridge.js`
+owns one server-wide subscription to finalized transcripts and serializes
+them by session before calling `processTranscript(transcript)` on the internal
+coordinator exported by `services/instructionWorkflow.js`. It accepts the
+existing `transcriptHandler` input shape only while the matching room is
+active.
 
 The coordinator uses the existing transcript result's `sessionId` and
 `instructionId` to track one active visual instruction per room. It calls
 `visualMatchingService.matchVisualInstruction()` only for a valid `MATCH`.
+The same recognition result is published to the instruction TTS service with
+the same `instructionId`, `transcriptIds`, and text. A replacement ID is
+passed only when the previous TTS instruction remains active; canceled
+instructions are not treated as active replacements. No second instruction
+detector should process the same transcript.
 No-match and model errors do not display media or stop room/audio handling.
 Late results are discarded if the active instruction has changed or the room
 has been cleaned up.
@@ -42,11 +49,17 @@ affect the call.
 A temporary participant disconnect clears visual state and invalidates pending
 results without clearing transcript or conversation history. The same active
 `instructionId` is not replayed after reconnect; a new instruction can be
-processed normally. Ending a room clears the coordinator and transcript state.
-Repeating a canceled instruction does not show it again; a new `instructionId`
-starts a new proposal.
+processed normally. Ending a room drains finalized transcript work within a
+bounded period, then clears the coordinator, transcription, translation, and
+TTS state. If every participant stays disconnected through the configured
+reconnection grace period, session cleanup ends the room as well. Repeating a
+canceled instruction does not show it again; a new `instructionId` starts a
+new proposal.
 
-The coordinator does not call or alter TTS. Existing TTS approval and playback
-remain independent. Room controls use the existing Socket.IO connection and
-the role stored by the authenticated room-join flow. Transcript content cannot
-be submitted through the new socket controls.
+Visual matching does not synthesize or play TTS. Automatic visual mode never
+approves TTS; instruction speech still requires the existing dispatcher
+approval. Canceling or replacing an instruction clears its visual and TTS
+state. Room controls and PCM use the existing Socket.IO connection, and the
+transcript socket receives a server-derived identity only after authenticated
+room join. Transcript content cannot be submitted through a client socket
+control.

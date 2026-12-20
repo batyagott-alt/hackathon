@@ -451,7 +451,6 @@ test("visual socket controls require an authenticated dispatcher and accept no c
   await dispatcher.receive("room:end");
   dispatcher.receive("disconnect");
   assert.deepEqual(calls, [
-    { sessionId: "session-a", reason: "room-ending" },
     { sessionId: "session-a", reason: "temporary-disconnect" }
   ]);
 });

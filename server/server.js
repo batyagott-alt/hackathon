@@ -12,8 +12,18 @@ const { registerRoomSocketHandlers } = require("./socket/roomSocket");
 const {
   registerVisualInstructionSocketHandlers
 } = require("./socket/visualInstructionSocket");
+const {
+  registerTranscriptSocket,
+  publishInstruction,
+  cancelInstruction,
+  endTranscriptionSession
+} = require("./socket/transcriptSocket");
 const roomService = require("./services/roomService");
 const instructionCoordinator = require("./services/instructionWorkflow");
+const { transcriptionService } = require("./services/transcriptionService");
+const {
+  createTranscriptInstructionBridge
+} = require("./services/transcriptInstructionBridge");
 
 const app = express();
 const server = http.createServer(app);
@@ -38,12 +48,54 @@ app.use("/api/visual-match", visualMatchingRoute);
 
 instructionCoordinator.attachSocketServer(io);
 
+const transcriptInstructionBridge = createTranscriptInstructionBridge({
+  io,
+  transcriptionService,
+  instructionCoordinator,
+  publishInstruction,
+  cancelInstruction,
+  endTranscriptionSession
+});
+const restoreInstructionResultHandler =
+  instructionCoordinator.setInstructionResultHandler(
+    transcriptInstructionBridge.onInstructionResult
+  );
+
 io.on("connection", (socket) => {
   console.log("Client connected:", socket.id);
 });
 
-registerRoomSocketHandlers(io, roomService);
-registerVisualInstructionSocketHandlers(io, roomService, instructionCoordinator);
+const removeSessionCleanedListener = registerRoomSocketHandlers(io, roomService, {
+  transcriptionService,
+  waitForAudioEnd: transcriptInstructionBridge.waitForAudioEnd,
+  beforeRoomFinish: transcriptInstructionBridge.beforeRoomFinish,
+  onRoomEnded: (sessionId) =>
+    transcriptInstructionBridge.endSession(sessionId, "room-ended"),
+  onSessionExpired: (sessionId) =>
+    transcriptInstructionBridge.closeCoordinatorSession(sessionId),
+  onInstructionCancelled: transcriptInstructionBridge.cancelVisualization,
+  onAuthenticatedJoin({ socket, sessionId, role }) {
+    socket.data.liveAidParticipant = {
+      participantId: `${sessionId}:${role}`,
+      sessionId,
+      speaker: role
+    };
+    registerTranscriptSocket(io, socket);
+    socket.data.liveAidTranscriptActive = true;
+  }
+});
+registerVisualInstructionSocketHandlers(
+  io,
+  roomService,
+  instructionCoordinator,
+  { cancelInstruction }
+);
+
+server.once("close", () => {
+  transcriptInstructionBridge.dispose();
+  restoreInstructionResultHandler();
+  removeSessionCleanedListener();
+});
 
 const PORT = process.env.PORT || 3000;
 
