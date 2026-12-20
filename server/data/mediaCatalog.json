@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "demo-phone-link",
+      "description": {
+        "en": "A person holds a smartphone and opens a shared web link in the phone's browser to view the linked page. The main action is opening an internet link on a mobile device."
+      },
+      "semanticFeatures": {
+        "action": "Open a web link in a mobile browser and view its page.",
+        "entities": "A smartphone, an internet link, and the linked web page."
+      },
+      "tags": {
+        "en": ["smartphone", "mobile device", "web link", "internet link", "browser", "open a link", "web page"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/demo-phone-link.svg",
+      "isDemo": true,
+      "approved": false
+    },
+    {
+      "id": "demo-raise-hand",
+      "description": {
+        "en": "A person lifts one arm so that the hand is raised above shoulder level, making a clear upward hand signal. The visible action is raising a hand."
+      },
+      "semanticFeatures": {
+        "action": "Raise or lift one hand upward as a signal.",
+        "entities": "One hand and one arm raised above shoulder level.",
+        "direction": "The hand moves upward and ends above shoulder level."
+      },
+      "tags": {
+        "en": ["raise a hand", "lift one hand", "raise an arm", "hand signal", "upward gesture", "above shoulder"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/demo-raise-hand.svg",
+      "isDemo": true,
+      "approved": false
+    },
+    {
+      "id": "demo-point-to-door",
+      "description": {
+        "en": "A person extends an arm and points with a finger toward a specific door or doorway. The gesture identifies that entrance or exit as the target."
+      },
+      "semanticFeatures": {
+        "action": "Point with an extended arm and finger to identify a specific place.",
+        "entities": "A door, doorway, entrance, or exit.",
+        "direction": "The pointing gesture is directed toward the door or doorway."
+      },
+      "tags": {
+        "en": ["point at a door", "point toward a doorway", "indicate an entrance", "indicate an exit", "finger pointing", "target location"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/demo-point-to-door.svg",
+      "isDemo": true,
+      "approved": false
+    },
+    {
+      "id": "demo-sit-on-chair",
+      "description": {
+        "en": "A person lowers their body and sits down on a chair, ending in a seated posture. The main action is taking a seat, and the chair is the object being used."
+      },
+      "semanticFeatures": {
+        "action": "Sit down, take a seat, and end in a seated position.",
+        "entities": "A chair used as a seat and a seated person.",
+        "direction": "The person's body lowers toward the chair before remaining seated."
+      },
+      "tags": {
+        "en": ["sit down", "take a seat", "be seated", "seated posture", "chair", "lower the body"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/demo-sit-on-chair.svg",
+      "isDemo": true,
+      "approved": false
+    },
+    {
+      "id": "demo-arrow-right",
+      "description": {
+        "en": "A standalone arrow graphic appears on a plain background. Its arrowhead points to the right and the symbol indicates rightward direction."
+      },
+      "semanticFeatures": {
+        "action": "Show a directional arrow symbol.",
+        "entities": "A standalone arrow graphic on a plain background.",
+        "direction": "The arrowhead points right, indicating rightward direction."
+      },
+      "tags": {
+        "en": ["arrow pointing right", "rightward arrow", "direction sign", "move toward the right", "right direction"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/demo-arrow-right.svg",
+      "isDemo": true,
+      "approved": false
+    }
+  ]
+}
