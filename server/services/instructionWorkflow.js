@@ -1,0 +1,34 @@
+const roomService = require("./roomService");
+const { cleanupSession, handleTranscript } = require("./transcriptHandler");
+const { matchVisualInstruction } = require("./visualMatchingService");
+const { createInstructionCoordinator } = require("./instructionCoordinator");
+
+let socketServer;
+
+const coordinator = createInstructionCoordinator({
+  handleTranscript,
+  cleanupTranscriptSession: cleanupSession,
+  matchVisualInstruction,
+  allowAutomaticMode: process.env.VISUAL_DEMO_MODE === "true",
+  getRoomStatus(sessionId) {
+    return roomService.getPublicRoom(sessionId).status;
+  },
+  async emitToRole(sessionId, role, event, payload) {
+    if (!socketServer) {
+      throw new Error("The Socket.IO server has not been attached.");
+    }
+    const sockets = await socketServer.in(sessionId).fetchSockets();
+    for (const socket of sockets) {
+      if (socket.data.participant?.role === role) {
+        socket.emit(event, payload);
+      }
+    }
+  }
+});
+
+module.exports = {
+  ...coordinator,
+  attachSocketServer(io) {
+    socketServer = io;
+  }
+};
