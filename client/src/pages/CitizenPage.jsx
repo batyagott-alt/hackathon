@@ -8,12 +8,28 @@ const statusMessages = {
     message: "הקלידו הנחיה או בחרו משפט לדוגמה כדי להתחיל.",
   },
   loading: {
-    title: "מחפשים המחשה מתאימה",
-    message: "ההתאמה הראשונה עשויה לקחת מעט יותר זמן.",
+    title: "מנתחים את ההנחיה",
+    message: "המחשת דמו לא־רפואית תופיע עם התוצאה; הנחיה רפואית דורשת אישור.",
   },
   empty: {
     title: "לא נמצאה המחשה מתאימה",
     message: "לא נציג המחשה שאינה מתאימה. אפשר לנסח את ההנחיה מחדש.",
+  },
+  noMedia: {
+    title: "ההנחיה זוהתה ללא המחשה מתאימה",
+    message: "ההנחיה נשמרת, אך לא תוצג המחשה שאינה מתאימה.",
+  },
+  incomplete: {
+    title: "ההנחיה אינה שלמה",
+    message: "יש להמתין להמשך ההנחיה לפני בחירת המחשה.",
+  },
+  cancelled: {
+    title: "ההנחיה בוטלה",
+    message: "ההמחשה המשויכת להנחיה זו הוסרה מהמסך.",
+  },
+  pendingApproval: {
+    title: "הצעה ממתינה לאישור",
+    message: "נמצאה המחשה, אך היא תוצג רק לאחר אישור המוקדנית.",
   },
   error: {
     title: "לא ניתן להציג המחשה",
@@ -29,8 +45,19 @@ const sampleInstructions = [
   { label: "פנייה ימינה", text: "פנה ימינה" },
 ];
 
-function GuidePanel({ status, instruction, guide, error, requestId }) {
-  const matched = status === "matched" && guide;
+function GuidePanel({
+  status,
+  instruction,
+  recommendation,
+  guide,
+  error,
+  requestId,
+  approveRecommendation,
+  cancelInstruction,
+}) {
+  const matched =
+    (status === "approved" || status === "demoDisplayed") && guide;
+  const pendingApproval = status === "pendingApproval" && recommendation;
   const currentStatus = statusMessages[status] || statusMessages.idle;
 
   return (
@@ -49,7 +76,7 @@ function GuidePanel({ status, instruction, guide, error, requestId }) {
         {matched && (
           <span className="guide-badge">
             <span className="guide-badge__dot" aria-hidden="true" />
-            הדגמה
+            {status === "demoDisplayed" ? "המחשת דמו" : "אושר להדגמה"}
           </span>
         )}
       </div>
@@ -67,6 +94,13 @@ function GuidePanel({ status, instruction, guide, error, requestId }) {
             </span>
             <p>{instruction}</p>
           </div>
+          <button
+            className="approval-button approval-button--secondary"
+            type="button"
+            onClick={cancelInstruction}
+          >
+            ביטול ההנחיה (הדגמה)
+          </button>
         </>
       ) : (
         <div
@@ -106,6 +140,28 @@ function GuidePanel({ status, instruction, guide, error, requestId }) {
             </strong>
             <p>{status === "error" ? error : currentStatus.message}</p>
           </div>
+          {pendingApproval && (
+            <div className="approval-controls">
+              <p>
+                כפתור זה מדמה אישור חיצוני לצורכי בדיקה בלבד. במערכת המלאה
+                האישור יגיע מממשק המוקדנית.
+              </p>
+              <button
+                className="approval-button"
+                type="button"
+                onClick={approveRecommendation}
+              >
+                אישור מוקדנית (הדמיה)
+              </button>
+              <button
+                className="approval-button approval-button--secondary"
+                type="button"
+                onClick={cancelInstruction}
+              >
+                ביטול ההנחיה (הדמיה)
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -123,9 +179,12 @@ function CitizenPage() {
     status,
     instruction,
     guide,
+    recommendation,
     error,
     requestId,
     submitInstruction,
+    approveRecommendation,
+    cancelInstruction,
   } = useVisualGuide();
 
   function handleSubmit(event) {
@@ -169,7 +228,8 @@ function CitizenPage() {
             <p className="eyebrow">תמיכה בזמן אמת</p>
             <h1 id="page-title">הנחיות שקל להבין</h1>
             <p className="welcome-panel__description">
-              כתבו את ההנחיה שקיבלתם. נציג המחשה פשוטה שתעזור להבין אותה.
+              הזינו משפט לדוגמה. המחשות דמו לא־רפואיות יוצגו מיד לאחר התאמה;
+              הנחיות רפואיות נשארות חסומות עד אימות ואישור.
             </p>
           </div>
           <div className="welcome-panel__status">
@@ -229,7 +289,7 @@ function CitizenPage() {
                 type="submit"
                 disabled={!input.trim() || status === "loading"}
               >
-                {status === "loading" ? "בודקים התאמה..." : "הצג המחשה"}
+                {status === "loading" ? "מנתחים הנחיה..." : "נתח הנחיה"}
                 <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
                   <path
                     d="M4 10h11m0 0-4-4m4 4-4 4"
@@ -264,8 +324,11 @@ function CitizenPage() {
             status={status}
             instruction={instruction}
             guide={guide}
+            recommendation={recommendation}
             error={error}
             requestId={requestId}
+            approveRecommendation={approveRecommendation}
+            cancelInstruction={cancelInstruction}
           />
         </div>
 

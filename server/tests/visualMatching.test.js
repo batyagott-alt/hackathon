@@ -1,15 +1,19 @@
 const assert = require("node:assert/strict");
 const { after, before, test } = require("node:test");
-const mediaCatalog = require("../data/mediaCatalog.json");
 const benchmarkCatalog = require("./fixtures/semanticBenchmarkCatalog.json");
 const benchmarkCases = require("./fixtures/semanticBenchmarkCases.json");
 const { validateFixtures } = require("./runSemanticMatchingExperiment");
+const {
+  isSelectableMedia,
+  loadMediaCatalog
+} = require("../services/mediaCatalogService");
 const {
   getBestVisualMatch,
   getPerformanceMetrics,
   initializeVisualMatchingService,
   matchVisualInstruction,
 } = require("../services/visualMatchingService");
+const mediaCatalog = loadMediaCatalog();
 
 before(async () => {
   await initializeVisualMatchingService();
@@ -176,6 +180,9 @@ test("loads the model and catalog embeddings once and records timings", async ()
   assert.ok(metrics.catalogEmbeddingMs > 0);
   assert.ok(metrics.lastMatchMs > 0);
   assert.ok(metrics.matchCount >= 10);
-  assert.equal(metrics.catalogItemCount, mediaCatalog.items.length);
-  assert.ok(metrics.catalogFeatureVectorCount >= mediaCatalog.items.length);
+  const availableItemCount = mediaCatalog.items.filter(
+    (item) => item.isDemo === true && isSelectableMedia(item)
+  ).length;
+  assert.equal(metrics.catalogItemCount, availableItemCount);
+  assert.ok(metrics.catalogFeatureVectorCount >= availableItemCount);
 });

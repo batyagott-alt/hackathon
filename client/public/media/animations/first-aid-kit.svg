@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img">
+  <rect width="400" height="300" rx="24" fill="#eef7f5"/>
+  <path d="M115 112V88a18 18 0 0 1 18-18h134a18 18 0 0 1 18 18v24" fill="none" stroke="#26465a" stroke-width="12"/>
+  <rect x="76" y="108" width="248" height="142" rx="20" fill="#fff" stroke="#087f75" stroke-width="10"/>
+  <path d="M183 137h34v28h28v34h-28v28h-34v-28h-28v-34h28z" fill="#db6a63">
+    <animate attributeName="opacity" values="1;.65;1" dur="2.4s" repeatCount="indefinite"/>
+  </path>
+</svg>

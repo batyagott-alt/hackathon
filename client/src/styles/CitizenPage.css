@@ -423,8 +423,60 @@
 
 .visual-guide__canvas--empty,
 .visual-guide__canvas--approval,
+.visual-guide__canvas--pendingApproval,
+.visual-guide__canvas--noMedia,
+.visual-guide__canvas--cancelled,
+.visual-guide__canvas--incomplete,
 .visual-guide__canvas--error {
   background: #f8fafb;
+}
+
+.approval-controls {
+  display: grid;
+  width: 100%;
+  max-width: 360px;
+  gap: 9px;
+}
+
+.approval-controls p {
+  margin: 0 0 3px;
+  color: var(--citizen-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.approval-button {
+  min-height: 42px;
+  padding: 9px 13px;
+  border: 1px solid var(--citizen-teal);
+  border-radius: 11px;
+  color: #fff;
+  background: var(--citizen-teal);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.approval-button:hover {
+  background: var(--citizen-teal-dark);
+}
+
+.approval-button--secondary {
+  border-color: #d3dfe6;
+  color: #52687b;
+  background: #fff;
+}
+
+.approval-button--secondary:hover {
+  border-color: #a7b9c6;
+  color: var(--citizen-ink);
+  background: #f5f8fa;
+}
+
+.approval-button:focus-visible {
+  outline: 3px solid rgba(8, 127, 117, 0.45);
+  outline-offset: 3px;
 }
 
 .visual-guide__canvas--error .visual-guide__placeholder-icon {

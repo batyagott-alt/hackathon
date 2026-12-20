@@ -83,13 +83,14 @@ function mockAIResponses(t, responses, onRequest) {
 
 function createAIResponse(response, requestBody, transcriptIds) {
   let sourceIds = transcriptIds || response.transcriptIds || [];
+  let requestData;
   if (requestBody) {
     const request = JSON.parse(requestBody);
     const userMessage = request.messages.find(
       (message) => message.role === "user"
     );
     if (userMessage) {
-      const requestData = JSON.parse(userMessage.content);
+      requestData = JSON.parse(userMessage.content);
       if (Array.isArray(requestData.conversation)) {
         const latestDispatcherMessage = requestData.conversation
           .filter((message) => message.speaker === "dispatcher")
@@ -103,10 +104,14 @@ function createAIResponse(response, requestBody, transcriptIds) {
       }
     }
   }
-  const responseBody = {
-    ...response,
-    transcriptIds: sourceIds
-  };
+  const responseBody = Array.isArray(requestData?.catalog)
+    ? {
+        status: response.status,
+        instructionText: response.instructionText ?? response.text ?? null,
+        transcriptIds: sourceIds,
+        mediaId: response.mediaId ?? null
+      }
+    : { ...response, transcriptIds: sourceIds };
   return {
     ok: true,
     status: 200,
@@ -443,6 +448,88 @@ test("handleTranscript creates an instruction with a unique ID", async (t) => {
   assert.equal(result.text, "Please raise your hand.");
   assert.deepEqual(result.transcriptIds, [event.transcriptId]);
   assert.equal(result.replacesInstructionId, undefined);
+  assert.equal(result.mediaRecommendation, null);
+});
+
+test("handleTranscript returns a catalog-validated visual recommendation for approval", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const getRequestCount = mockAIResponses(t, [
+    {
+      status: "MATCH",
+      text: "Please raise your hand.",
+      mediaId: "demo-raise-hand"
+    }
+  ]);
+
+  const event = createTranscript(sessionId);
+  const result = await handleTranscript(event);
+
+  assert.equal(getRequestCount(), 1);
+  assert.equal(result.status, "MATCH");
+  assert.deepEqual(result.mediaRecommendation, {
+    sessionId,
+    instructionId: result.instructionId,
+    mediaId: "demo-raise-hand",
+    mediaUrl: "/media/animations/demo-raise-hand.svg",
+    mediaType: "animation",
+    similarityScore: null,
+    approved: false,
+    requiresOperatorApproval: true
+  });
+});
+
+test("handleTranscript preserves a valid instruction when no media is selected", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  mockAIResponses(t, [
+    { status: "MATCH", text: "Please look behind you.", mediaId: null }
+  ]);
+
+  const result = await handleTranscript(
+    createTranscript(sessionId, { text: "Please look behind you." })
+  );
+
+  assert.equal(result.status, "MATCH");
+  assert.equal(result.text, "Please look behind you.");
+  assert.equal(result.mediaRecommendation, null);
+});
+
+test("handleTranscript ignores instruction text returned for a non-active status", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  mockAIResponses(t, [
+    {
+      status: "INCOMPLETE",
+      text: "Could you...",
+      transcriptIds: ["fabricated-source-id"],
+      mediaId: null
+    }
+  ]);
+
+  const result = await handleTranscript(
+    createTranscript(sessionId, { text: "Could you..." })
+  );
+
+  assert.equal(result.status, "INCOMPLETE");
+  assert.equal(result.instructionId, undefined);
+  assert.equal(result.mediaRecommendation, undefined);
+});
+
+test("handleTranscript rejects a model-selected media ID outside the catalog", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  mockAIResponses(t, [
+    {
+      status: "MATCH",
+      text: "Please raise your hand.",
+      mediaId: "not-in-the-catalog"
+    }
+  ]);
+
+  await assert.rejects(handleTranscript(createTranscript(sessionId)), {
+    code: "INVALID_AI_RESPONSE"
+  });
 });
 
 test("handleTranscript reports cancellation when a new instruction replaces the active one", async (t) => {

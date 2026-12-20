@@ -1,7 +1,12 @@
 const { randomUUID } = require("crypto");
 
 const { addMessage, clearHistory } = require("./contextService");
-const { analyzeInstruction } = require("./aiService");
+const { analyzeInstructionAndMatchMedia } = require("./aiService");
+const {
+  getMediaRecommendation,
+  getPromptCatalog,
+  loadMediaCatalog
+} = require("./mediaCatalogService");
 
 const SPEAKERS = new Set(["dispatcher", "citizen"]);
 const MAX_RECENT_EVENT_FINGERPRINTS = 512;
@@ -199,7 +204,13 @@ function normalizeInstructionText(text) {
     .toLowerCase();
 }
 
-function createInstructionResult(sessionId, state, text, transcriptIds) {
+function createInstructionResult(
+  sessionId,
+  state,
+  text,
+  transcriptIds,
+  mediaRecommendation
+) {
   const activeInstruction = state.activeInstruction;
   if (
     activeInstruction &&
@@ -211,15 +222,20 @@ function createInstructionResult(sessionId, state, text, transcriptIds) {
       status: "MATCH",
       instructionId: activeInstruction.instructionId,
       transcriptIds: [...activeInstruction.transcriptIds],
-      text: activeInstruction.text
+      text: activeInstruction.text,
+      mediaRecommendation: activeInstruction.mediaRecommendation
     };
   }
 
+  const instructionId = randomUUID();
   const instruction = {
     sessionId,
-    instructionId: randomUUID(),
+    instructionId,
     transcriptIds: [...transcriptIds],
-    text
+    text,
+    mediaRecommendation: mediaRecommendation
+      ? { ...mediaRecommendation, sessionId, instructionId }
+      : null
   };
   state.activeInstruction = instruction;
 
@@ -331,8 +347,13 @@ async function handleTranscript(transcript) {
 
   const analysisRevision = state.revision;
   let analysis;
+  let catalog;
   try {
-    analysis = await analyzeInstruction(sessionId);
+    catalog = loadMediaCatalog();
+    analysis = await analyzeInstructionAndMatchMedia(
+      sessionId,
+      getPromptCatalog(catalog)
+    );
   } catch (error) {
     if (error.code === "STALE_CONTEXT") {
       return createResult(sessionId, "INCOMPLETE", "STALE_ANALYSIS");
@@ -348,11 +369,16 @@ async function handleTranscript(transcript) {
   }
 
   if (analysis.status === "MATCH" && typeof analysis.text === "string") {
+    const mediaRecommendation = getMediaRecommendation(
+      analysis.mediaId,
+      catalog
+    );
     return createInstructionResult(
       sessionId,
       state,
       analysis.text,
-      analysis.transcriptIds
+      analysis.transcriptIds,
+      mediaRecommendation
     );
   }
 

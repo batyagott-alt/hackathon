@@ -1,5 +1,3 @@
-const fs = require("node:fs/promises");
-const path = require("node:path");
 const { performance } = require("node:perf_hooks");
 
 require("dotenv").config({
@@ -8,11 +6,12 @@ require("dotenv").config({
 });
 
 const { handleTranscript, cleanupSession } = require("../services/transcriptHandler");
-const { matchVisualInstruction } = require("../services/visualMatchingService");
+const {
+  isSelectableMedia,
+  loadMediaCatalog
+} = require("../services/mediaCatalogService");
 
-const SERVER_ROOT = path.resolve(__dirname, "..");
-const CATALOG_PATH = path.join(SERVER_ROOT, "data", "mediaCatalog.json");
-const GEMMA_MODEL = "gemma-4-31b-it";
+const SINGLE_CALL_MODEL = "deepseek-v4.1-flash-1017";
 
 const cases = [
   {
@@ -50,6 +49,18 @@ const cases = [
     expectedStatus: "MATCH"
   },
   {
+    name: "Instruction without a catalog match",
+    events: [
+      {
+        speaker: "dispatcher",
+        text: "Please look behind you.",
+        language: "en"
+      }
+    ],
+    expectedMediaId: null,
+    expectedStatus: "MATCH"
+  },
+  {
     name: "Ambiguous suggestion",
     events: [
       {
@@ -75,7 +86,7 @@ const cases = [
       { speaker: "dispatcher", text: "Please sit down on the chair.", language: "en" },
       {
         speaker: "dispatcher",
-        text: "Cancel that instruction. Do not sit down.",
+        text: "Cancel that instruction.",
         language: "en"
       }
     ],
@@ -114,16 +125,11 @@ function classifyError(error) {
   return "ERROR";
 }
 
-async function loadCatalogItems() {
-  const contents = await fs.readFile(CATALOG_PATH, "utf8");
-  const catalog = JSON.parse(contents);
-  if (!catalog || !Array.isArray(catalog.items)) {
-    throw new TypeError("mediaCatalog.json must contain an items array.");
-  }
-
+function loadCatalogItems() {
+  const catalog = loadMediaCatalog();
   return new Map(
     catalog.items
-      .filter((item) => item && typeof item.id === "string")
+      .filter(isSelectableMedia)
       .map((item) => [item.id, item])
   );
 }
@@ -255,14 +261,7 @@ async function evaluateCase(testCase, index, catalogItems) {
       if (result.status === "MATCH") {
         validateInstructionResult(result, sessionId, knownTranscriptIds);
         const previousInstruction = activeInstruction;
-
-        const visualStartedAt = performance.now();
-        const visualResult = await matchVisualInstruction({
-          sessionId: result.sessionId,
-          instructionId: result.instructionId,
-          text: result.text
-        });
-        visualMatchingTimeMs += performance.now() - visualStartedAt;
+        const visualResult = result.mediaRecommendation;
 
         if (visualResult !== null) {
           if (
@@ -270,10 +269,13 @@ async function evaluateCase(testCase, index, catalogItems) {
             visualResult.instructionId !== result.instructionId ||
             !catalogItems.has(visualResult.mediaId) ||
             catalogItems.get(visualResult.mediaId).isDemo !== true ||
-            catalogItems.get(visualResult.mediaId).approved !== false
+            catalogItems.get(visualResult.mediaId).approved !== false ||
+            visualResult.approved !== false ||
+            visualResult.requiresOperatorApproval !== true ||
+            visualResult.similarityScore !== null
           ) {
             throw new Error(
-              "Visual matching result does not match the source instruction."
+              "Visual recommendation does not match the source instruction."
             );
           }
 
@@ -443,11 +445,11 @@ async function runIntegration() {
     throw new Error("ADAPTION_API_KEY is not configured");
   }
 
-  const catalogItems = await loadCatalogItems();
+  const catalogItems = loadCatalogItems();
   validateExpectedMediaIds(catalogItems);
 
   const previousModel = process.env.ADAPTION_MODEL;
-  process.env.ADAPTION_MODEL = GEMMA_MODEL;
+  process.env.ADAPTION_MODEL = SINGLE_CALL_MODEL;
   try {
     const results = [];
     for (let index = 0; index < cases.length; index += 1) {
@@ -455,15 +457,15 @@ async function runIntegration() {
     }
     printResultsTable(results);
 
-    console.log(`Model pair: ${GEMMA_MODEL} + intfloat/multilingual-e5-small`);
+    console.log(`Single-call model: ${SINGLE_CALL_MODEL}`);
     console.log(
       `Passed: ${results.filter((result) => result.status === "PASS").length}/${results.length}`
     );
     console.log(
-      "All visual matches are unapproved suggestions; this test does not display media."
+      "Each finalized dispatcher utterance uses one AI call; visual matches remain unapproved suggestions."
     );
     console.log(
-      "Transcript provenance is checked against the instruction result and retained with each test suggestion; visualMatchingService returns sessionId and instructionId but does not echo transcriptIds."
+      "Transcript and media provenance are checked on the combined result; media is not displayed by this service."
     );
   } finally {
     if (previousModel === undefined) {

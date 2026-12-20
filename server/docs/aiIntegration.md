@@ -1,14 +1,19 @@
-# AI Instruction Extraction Integration
+# Instruction and Media Integration
 
 ## Responsibilities
 
-The AI service analyzes conversation history and extracts the latest active,
-explicit instruction spoken by the dispatcher. It does not choose a media item,
-load the media catalog, or display media.
+`handleTranscript(transcript)` analyzes the conversation history with one
+Adaption API call. The selected model extracts the latest active, explicit
+dispatcher instruction and may select a matching ID from the supplied media
+catalog. The AI service validates that the instruction is grounded in
+dispatcher speech; the media catalog service validates the selected ID and
+resolves its media URL and type.
 
-Developer 4 is responsible for matching the extracted text to the shared media
-catalog with a multilingual embedding model. A media match is only a proposal:
-dispatcher approval is required before any media is displayed.
+E5 remains available as a standalone service and in its unit tests, but it is
+not used by the active server route or transcript handling flow. A media
+recommendation is never an approval: the caller must wait for the dispatcher
+approval event before displaying it. The citizen-page approval button is only a
+local demo simulation, not the production approval mechanism.
 
 ## Transcript input from developer 2
 
@@ -83,16 +88,25 @@ The completed conversation message saved to `contextService` preserves both a
 
 ## Analysis statuses and active instruction lifecycle
 
-`analyzeInstruction(sessionId)` returns a structured internal result:
+`analyzeInstruction(sessionId)` remains available for instruction-only
+compatibility. The active transcript flow calls
+`analyzeInstructionAndMatchMedia(sessionId, catalogItems)`, which returns a
+structured internal result:
 
 ```json
 {
   "sessionId": "session-123",
   "status": "MATCH",
   "text": "Please raise your hand.",
-  "transcriptIds": ["transcript-456"]
+  "transcriptIds": ["transcript-456"],
+  "mediaId": "demo-raise-hand"
 }
 ```
+
+`mediaId` is `null` when the instruction is valid but no catalog item is a
+sufficient match. The model may return only an ID supplied in the catalog; an
+unknown ID is rejected as an invalid AI response. No similarity or confidence
+score is inferred from the model output.
 
 `status` is one of:
 
@@ -125,7 +139,17 @@ results to developer 1:
   "status": "MATCH",
   "instructionId": "f89e5e6e-f1e7-4a43-82a1-6ba74c9a8f3a",
   "transcriptIds": ["transcript-456"],
-  "text": "Please raise your hand."
+  "text": "Please raise your hand.",
+  "mediaRecommendation": {
+    "sessionId": "session-123",
+    "instructionId": "f89e5e6e-f1e7-4a43-82a1-6ba74c9a8f3a",
+    "mediaId": "demo-raise-hand",
+    "mediaUrl": "/media/animations/demo-raise-hand.svg",
+    "mediaType": "animation",
+    "similarityScore": null,
+    "approved": false,
+    "requiresOperatorApproval": true
+  }
 }
 ```
 
@@ -163,8 +187,10 @@ repeated instructions, `NO_MATCH`, and `INCOMPLETE`.
 
 Developer 1 should route the `cancelledInstruction` payload as the
 `instruction:cancelled` event, then route the new instruction suggestion using
-the top-level `sessionId`, `instructionId`, `transcriptIds`, and `text`. This
-is a contract description only; this service does not emit Socket.IO events.
+the top-level `sessionId`, `instructionId`, `transcriptIds`, and `text`, along
+with `mediaRecommendation` when non-null. The recommendation is tied to that
+same instruction ID and is not approved. This service does not emit Socket.IO
+events or approve, reject, or display media.
 
 For an explicit cancellation without a replacement, the result identifies the
 instruction that was active and has now been canceled:
@@ -222,6 +248,10 @@ and cannot update the active instruction.
   IDs and the cancellation utterance's IDs are returned separately.
 - Stale analysis results are discarded if the conversation changes or the
   session is cleaned up and reused while the model request is in flight.
+- A selected media ID is resolved against `mediaCatalog.json`; only catalog
+  media URLs and types are returned. The recommendation carries
+  `approved: false`, `requiresOperatorApproval: true`, and a null
+  `similarityScore`.
 - Timeouts, API errors, invalid model responses, and stale context are surfaced
   as service errors with diagnostic codes; they are not converted into matches.
 
@@ -229,7 +259,42 @@ and cannot update the active instruction.
 
 `tests/aiInstructionIntegration.js` targets the current transcript and active
 instruction contracts, but requires an explicit invocation and uses real API
-credits. `tests/modelBenchmark.js` is retained as historical reference; its
-expected outputs evaluate the previous architecture, where the model selected
-a media ID. It does not measure the current instruction-text extraction
-contract. Benchmark files are not run automatically.
+credits. `tests/aiVisualIntegration.js` checks the current single-call
+instruction-plus-media contract; it also requires explicit invocation and real
+API credits. `tests/modelBenchmark.js` is retained as historical reference.
+Benchmark files are not run automatically.
+
+The local demo uses `POST /api/demo/transcript` to pass synthetic dispatcher
+text through `handleTranscript`. Its approval control is client-local and
+exists only to demonstrate the display gate; it must be replaced with
+Developer 1's active-instruction and dispatcher-approval events before
+production integration.
+
+## Client visual component
+
+`client/src/components/VisualGuide.jsx` exports the reusable `VisualGuide`
+component. It accepts `media` and optional `altText` props. `media` may be
+`null`, or an approved recommendation with this shape:
+
+```json
+{
+  "mediaId": "demo-raise-hand",
+  "mediaUrl": "/media/animations/demo-raise-hand.svg",
+  "mediaType": "animation",
+  "similarityScore": null
+}
+```
+
+The component renders valid `animation` and `video` media; it returns nothing
+for `null` or invalid media. The parent must pass `null` until the dispatcher
+has approved the recommendation. Approval, cancellation, active-instruction
+tracking, and stale-result handling remain the parent application's
+responsibility.
+
+Example:
+
+```jsx
+import VisualGuide from "./components/VisualGuide.jsx";
+
+<VisualGuide media={approvedRecommendation} altText={instructionText} />
+```

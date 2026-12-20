@@ -2,6 +2,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { performance } = require("node:perf_hooks");
 const { pipeline } = require("@huggingface/transformers");
+const {
+  isSelectableMedia,
+  loadMediaCatalog
+} = require("./mediaCatalogService");
 
 const MODEL_ID = "intfloat/multilingual-e5-small";
 const CATALOG_PATH = path.join(__dirname, "../data/mediaCatalog.json");
@@ -121,16 +125,15 @@ function getCatalogSignature() {
 async function initialize(signature, generation) {
   const model = await getExtractor();
   const startedAt = performance.now();
-  const catalog = JSON.parse(await fs.promises.readFile(CATALOG_PATH, "utf8"));
-  if (!catalog || !Array.isArray(catalog.items)) {
-    throw new TypeError("mediaCatalog.json must contain an items array.");
-  }
+  const catalog = loadMediaCatalog();
 
-  const entries = catalog.items.map((item) => ({
+  const entries = catalog.items
+    .filter((item) => item.isDemo === true && isSelectableMedia(item))
+    .map((item) => ({
     item,
     features: getCatalogFeatures(item),
     vectors: {},
-  }));
+    }));
   const embeddingJobs = entries.flatMap((entry, itemIndex) =>
     Object.entries(entry.features).map(([featureName, text]) => ({
       itemIndex,
