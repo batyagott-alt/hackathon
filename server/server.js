@@ -4,6 +4,9 @@ const express = require("express");
 const cors = require("cors");
 const http = require("http");
 const { Server } = require("socket.io");
+const createRoomRoutes = require("./routes/roomRoutes");
+const { registerRoomSocketHandlers } = require("./socket/roomSocket");
+const roomService = require("./services/roomService");
 
 const app = express();
 const server = http.createServer(app);
@@ -23,12 +26,15 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok" });
 });
 
-io.on("connection", (socket) => {
-  console.log("Client connected:", socket.id);
-});
+app.use("/api/rooms", createRoomRoutes({ roomService, clientUrl }));
+registerRoomSocketHandlers(io, roomService);
 
 const PORT = process.env.PORT || 3000;
 
-server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+module.exports = { app, io, server };
