@@ -1,0 +1,185 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  approveVisualInstruction,
+  cancelVisualInstruction,
+  changeVisualMode,
+  requestVisualMode,
+  subscribeToVisualCallEvents
+} from "../services/visualCallEvents.js";
+
+const modes = new Set(["automatic", "controlled"]);
+
+export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
+  const [content, setContent] = useState(null);
+  const [mode, setModeState] = useState("controlled");
+  const [approvedInstructionId, setApprovedInstructionId] = useState(null);
+  const [pendingAction, setPendingAction] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const contentRef = useRef(null);
+  const modeRef = useRef("controlled");
+  const sessionIdRef = useRef(sessionId);
+
+  const updateContent = useCallback((nextContent) => {
+    contentRef.current = nextContent;
+    setContent(nextContent);
+    if (!nextContent) {
+      setApprovedInstructionId(null);
+    }
+  }, []);
+
+  const updateMode = useCallback((nextMode) => {
+    if (!modes.has(nextMode)) {
+      return;
+    }
+    modeRef.current = nextMode;
+    setModeState(nextMode);
+  }, []);
+
+  const refreshMode = useCallback(() => {
+    if (role !== "dispatcher" || !socket) {
+      return;
+    }
+    requestVisualMode(socket, (response) => {
+      if (
+        sessionIdRef.current !== sessionId ||
+        !response?.ok ||
+        response.sessionId !== sessionId ||
+        !modes.has(response.mode)
+      ) {
+        if (sessionIdRef.current === sessionId && response?.ok === false) {
+          setError(response.error?.message || "לא ניתן לקבל את מצב ההמחשה.");
+        }
+        return;
+      }
+      updateMode(response.mode);
+    });
+  }, [role, sessionId, socket, updateMode]);
+
+  useEffect(() => {
+    sessionIdRef.current = sessionId;
+    if (!socket || !sessionId || !["dispatcher", "citizen"].includes(role)) {
+      return undefined;
+    }
+
+    const unsubscribe = subscribeToVisualCallEvents(socket, sessionId, role, {
+      onProposal: (nextContent) => {
+        updateContent(nextContent);
+        setApprovedInstructionId(null);
+        setNotice("");
+      },
+      onDisplay: updateContent,
+      onClear: (payload) => {
+        updateContent(null);
+        setPendingAction("");
+        setNotice(
+          payload?.reason === "visual:no-match"
+            ? "No visual matched the latest instruction."
+            : payload?.reason === "visual:unavailable"
+              ? "Visual matching is unavailable. The call can continue normally."
+              : ""
+        );
+      },
+      onRoomActive: refreshMode,
+      onDisconnect: () => setPendingAction("")
+    });
+
+    if (role === "dispatcher") {
+      refreshMode();
+    }
+
+    return unsubscribe;
+  }, [refreshMode, role, sessionId, socket, updateContent, updateMode]);
+
+  const setVisualMode = useCallback((nextMode) => {
+    if (role !== "dispatcher" || !socket || !modes.has(nextMode)) {
+      return;
+    }
+
+    setError("");
+    setPendingAction("mode");
+    updateMode(nextMode);
+    changeVisualMode(socket, nextMode, (response) => {
+      if (sessionIdRef.current !== sessionId) {
+        return;
+      }
+      setPendingAction("");
+      if (
+        !response?.ok ||
+        response.sessionId !== sessionId ||
+        !modes.has(response.mode)
+      ) {
+        setError(response?.error?.message || "לא ניתן לשנות את מצב ההמחשה.");
+        refreshMode();
+        return;
+      }
+      updateMode(response.mode);
+    });
+  }, [refreshMode, role, sessionId, socket, updateMode]);
+
+  const approve = useCallback(() => {
+    const instructionId = contentRef.current?.instructionId;
+    if (role !== "dispatcher" || !socket || !instructionId) {
+      return;
+    }
+
+    setError("");
+    setPendingAction("approve");
+    approveVisualInstruction(socket, instructionId, (response) => {
+      if (sessionIdRef.current !== sessionId) {
+        return;
+      }
+      setPendingAction("");
+      if (
+        !response?.ok ||
+        response.sessionId !== sessionId ||
+        response.instructionId !== instructionId
+      ) {
+        setError(response?.error?.message || "לא ניתן לאשר את ההמחשה.");
+        return;
+      }
+      if (contentRef.current?.instructionId === instructionId) {
+        setApprovedInstructionId(instructionId);
+      }
+    });
+  }, [role, sessionId, socket]);
+
+  const cancel = useCallback(() => {
+    const instructionId = contentRef.current?.instructionId;
+    if (role !== "dispatcher" || !socket || !instructionId) {
+      return;
+    }
+
+    setError("");
+    setPendingAction("cancel");
+    cancelVisualInstruction(socket, instructionId, (response) => {
+      if (sessionIdRef.current !== sessionId) {
+        return;
+      }
+      setPendingAction("");
+      if (
+        !response?.ok ||
+        response.sessionId !== sessionId ||
+        response.instructionId !== instructionId
+      ) {
+        setError(response?.error?.message || "לא ניתן לבטל את ההמחשה.");
+        return;
+      }
+      if (contentRef.current?.instructionId === instructionId) {
+        updateContent(null);
+      }
+    });
+  }, [role, sessionId, socket, updateContent]);
+
+  return {
+    approve,
+    approvedInstructionId,
+    cancel,
+    content: roomStatus === "active" ? content : null,
+    error,
+    mode,
+    notice,
+    pendingAction,
+    setVisualMode
+  };
+}

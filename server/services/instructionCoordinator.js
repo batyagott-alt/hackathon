@@ -1,0 +1,445 @@
+const VALID_MODES = new Set(["automatic", "controlled"]);
+
+function createInstructionCoordinator({
+  handleTranscript,
+  cleanupTranscriptSession,
+  matchVisualInstruction,
+  getRoomStatus,
+  emitToRole,
+  allowAutomaticMode = false,
+  onMatchingError = (error) => console.error("Visual instruction matching failed:", error)
+}) {
+  for (const [name, dependency] of Object.entries({
+    handleTranscript,
+    cleanupTranscriptSession,
+    matchVisualInstruction,
+    getRoomStatus,
+    emitToRole
+  })) {
+    if (typeof dependency !== "function") {
+      throw new TypeError(`${name} must be a function.`);
+    }
+  }
+
+  const sessions = new Map();
+  const notificationQueues = new Map();
+
+  function getSession(sessionId) {
+    let session = sessions.get(sessionId);
+    if (!session) {
+      session = {
+        mode: "controlled",
+        activeInstructionId: null,
+        instructionText: "",
+        lifecycleRevision: 0,
+        matchRevision: 0,
+        matchStatus: "idle",
+        candidate: null
+      };
+      sessions.set(sessionId, session);
+    }
+    return session;
+  }
+
+  function assertSessionId(sessionId) {
+    if (
+      typeof sessionId !== "string" ||
+      sessionId.trim() === "" ||
+      sessionId.length > 128
+    ) {
+      throw Object.assign(new TypeError("sessionId must be a valid session ID."), {
+        code: "INVALID_SESSION"
+      });
+    }
+  }
+
+  function assertSessionCanReceiveTranscript(sessionId) {
+    const status = getRoomStatus(sessionId);
+    if (status !== "active") {
+      throw Object.assign(new Error("Transcripts are accepted only in an active call."), {
+        code: status === "ended" ? "ROOM_ENDED" : "ROOM_NOT_ACTIVE"
+      });
+    }
+  }
+
+  function assertSessionCanBeControlled(sessionId) {
+    const status = getRoomStatus(sessionId);
+    if (status === "ended") {
+      throw Object.assign(new Error("This call has ended."), {
+        code: "ROOM_ENDED"
+      });
+    }
+  }
+
+  async function notify(sessionId, role, event, payload) {
+    const previous = notificationQueues.get(sessionId) || Promise.resolve();
+    const delivery = previous
+      .catch(() => {})
+      .then(() => emitToRole(sessionId, role, event, payload))
+      .catch((error) => {
+        onMatchingError(error, { sessionId, event, role });
+      });
+    notificationQueues.set(sessionId, delivery);
+    await delivery;
+  }
+
+  async function clearCitizenVisualization(sessionId, instructionId, reason) {
+    await notify(sessionId, "citizen", "visual:clear", {
+      sessionId,
+      instructionId,
+      reason
+    });
+  }
+
+  function isCurrentMatch(
+    sessionId,
+    session,
+    instructionId,
+    revision,
+    lifecycleRevision
+  ) {
+    return (
+      sessions.get(sessionId) === session &&
+      session.activeInstructionId === instructionId &&
+      session.lifecycleRevision === lifecycleRevision &&
+      session.matchRevision === revision &&
+      session.matchStatus === "matching" &&
+      getRoomStatus(sessionId) === "active"
+    );
+  }
+
+  function isValidMatch(match, sessionId, instructionId) {
+    return Boolean(
+      match &&
+        match.sessionId === sessionId &&
+        match.instructionId === instructionId &&
+        typeof match.mediaId === "string" &&
+        match.mediaId.trim() !== "" &&
+        typeof match.mediaUrl === "string" &&
+        match.mediaUrl.trim() !== "" &&
+        ["animation", "video"].includes(match.mediaType) &&
+        (match.similarityScore === null ||
+          (typeof match.similarityScore === "number" &&
+            Number.isFinite(match.similarityScore)))
+    );
+  }
+
+  async function publishCandidate(sessionId, session) {
+    const candidate = session.candidate;
+    if (!candidate || candidate.instructionId !== session.activeInstructionId) {
+      return;
+    }
+
+    if (session.mode === "automatic") {
+      session.matchStatus = "displayed";
+      await notify(sessionId, "dispatcher", "visual:proposal", candidate);
+      await notify(sessionId, "citizen", "visual:display", candidate);
+      return;
+    }
+
+    session.matchStatus = "pending";
+    await notify(sessionId, "dispatcher", "visual:proposal", candidate);
+  }
+
+  async function processTranscript(transcript) {
+    assertSessionId(transcript && transcript.sessionId);
+    assertSessionCanReceiveTranscript(transcript.sessionId);
+
+    const { sessionId } = transcript;
+    const session = getSession(sessionId);
+    const lifecycleRevision = session.lifecycleRevision;
+    const result = await handleTranscript(transcript);
+
+    if (
+      sessions.get(sessionId) !== session ||
+      session.lifecycleRevision !== lifecycleRevision
+    ) {
+      return { sessionId, status: "STALE" };
+    }
+
+    if (getRoomStatus(sessionId) !== "active") {
+      return { sessionId, status: "STALE" };
+    }
+
+    if (result.status === "CANCELLED") {
+      const cancelledId = result.instructionId || session.activeInstructionId;
+      if (
+        result.instructionId &&
+        session.activeInstructionId &&
+        result.instructionId !== session.activeInstructionId
+      ) {
+        return { sessionId, status: "STALE" };
+      }
+
+      session.matchRevision += 1;
+      session.activeInstructionId = null;
+      session.instructionText = "";
+      session.matchStatus = "idle";
+      session.candidate = null;
+      await clearCitizenVisualization(sessionId, cancelledId, "instruction-cancelled");
+      return result;
+    }
+
+    if (
+      result.status !== "MATCH" ||
+      typeof result.instructionId !== "string" ||
+      typeof result.text !== "string" ||
+      result.text.trim() === ""
+    ) {
+      return result;
+    }
+
+    if (session.activeInstructionId === result.instructionId) {
+      if (session.matchStatus === "disconnected") {
+        return { ...result, visualStatus: "not-restored" };
+      }
+      if (session.matchStatus !== "unavailable") {
+        return result;
+      }
+    } else {
+      const previousInstructionId = session.activeInstructionId;
+      session.matchRevision += 1;
+      session.activeInstructionId = result.instructionId;
+      session.instructionText = result.text;
+      session.matchStatus = "matching";
+      session.candidate = null;
+
+      if (previousInstructionId) {
+        await clearCitizenVisualization(
+          sessionId,
+          previousInstructionId,
+          "instruction-replaced"
+        );
+      }
+    }
+
+    if (
+      sessions.get(sessionId) !== session ||
+      session.lifecycleRevision !== lifecycleRevision ||
+      getRoomStatus(sessionId) !== "active"
+    ) {
+      return { ...result, visualStatus: "stale" };
+    }
+
+    const revision = ++session.matchRevision;
+    session.matchStatus = "matching";
+    const instructionId = result.instructionId;
+
+    let match;
+    try {
+      match = await matchVisualInstruction({
+        sessionId,
+        instructionId,
+        text: result.text
+      });
+    } catch (error) {
+      onMatchingError(error, { sessionId, instructionId });
+      if (
+        isCurrentMatch(
+          sessionId,
+          session,
+          instructionId,
+          revision,
+          lifecycleRevision
+        )
+      ) {
+        session.matchStatus = "unavailable";
+        await notify(sessionId, "dispatcher", "visual:unavailable", {
+          sessionId,
+          instructionId
+        });
+      }
+      return { ...result, visualStatus: "unavailable" };
+    }
+
+    if (
+      !isCurrentMatch(
+        sessionId,
+        session,
+        instructionId,
+        revision,
+        lifecycleRevision
+      )
+    ) {
+      return { ...result, visualStatus: "stale" };
+    }
+
+    if (match === null) {
+      session.matchStatus = "no-match";
+      await notify(sessionId, "dispatcher", "visual:no-match", {
+        sessionId,
+        instructionId
+      });
+      return { ...result, visualStatus: "no-match" };
+    }
+
+    if (!isValidMatch(match, sessionId, instructionId)) {
+      const error = new TypeError("Visual matching returned an invalid result.");
+      onMatchingError(error, { sessionId, instructionId });
+      session.matchStatus = "unavailable";
+      await notify(sessionId, "dispatcher", "visual:unavailable", {
+        sessionId,
+        instructionId
+      });
+      return { ...result, visualStatus: "unavailable" };
+    }
+
+    session.candidate = { ...match, text: result.text };
+    await publishCandidate(sessionId, session);
+    return { ...result, visualStatus: session.matchStatus };
+  }
+
+  async function setMode(sessionId, mode) {
+    assertSessionId(sessionId);
+    assertSessionCanBeControlled(sessionId);
+    if (!VALID_MODES.has(mode)) {
+      throw Object.assign(new TypeError("mode must be automatic or controlled."), {
+        code: "INVALID_VISUAL_MODE"
+      });
+    }
+    if (mode === "automatic" && !allowAutomaticMode) {
+      throw Object.assign(
+        new Error("Automatic visual mode is available only in demo deployments."),
+        { code: "AUTOMATIC_MODE_DISABLED" }
+      );
+    }
+
+    const session = getSession(sessionId);
+    if (session.mode === mode) {
+      return { sessionId, mode };
+    }
+
+    session.mode = mode;
+    if (mode === "automatic" && session.matchStatus === "pending") {
+      await publishCandidate(sessionId, session);
+    } else if (mode === "controlled" && session.matchStatus === "displayed") {
+      const instructionId = session.activeInstructionId;
+      const candidate = session.candidate;
+      session.matchStatus = "pending";
+      await clearCitizenVisualization(sessionId, instructionId, "approval-required");
+      if (
+        sessions.get(sessionId) === session &&
+        session.activeInstructionId === instructionId &&
+        session.candidate === candidate &&
+        session.mode === "controlled" &&
+        session.matchStatus === "pending"
+      ) {
+        await notify(sessionId, "dispatcher", "visual:proposal", candidate);
+      }
+    }
+
+    return { sessionId, mode };
+  }
+
+  async function approve(sessionId, instructionId) {
+    assertSessionId(sessionId);
+    assertSessionCanBeControlled(sessionId);
+    const session = getSession(sessionId);
+    if (
+      session.mode !== "controlled" ||
+      session.activeInstructionId !== instructionId ||
+      session.matchStatus !== "pending" ||
+      !session.candidate
+    ) {
+      throw Object.assign(new Error("There is no matching visualization awaiting approval."), {
+        code: "VISUAL_APPROVAL_NOT_AVAILABLE"
+      });
+    }
+
+    session.matchStatus = "displayed";
+    await notify(sessionId, "citizen", "visual:display", session.candidate);
+    return { sessionId, instructionId, status: "displayed" };
+  }
+
+  async function cancelVisualization(sessionId, instructionId) {
+    assertSessionId(sessionId);
+    assertSessionCanBeControlled(sessionId);
+    const session = getSession(sessionId);
+    if (
+      typeof instructionId !== "string" ||
+      instructionId !== session.activeInstructionId
+    ) {
+      throw Object.assign(new Error("The instruction is no longer active."), {
+        code: "STALE_INSTRUCTION"
+      });
+    }
+
+    session.matchRevision += 1;
+    session.matchStatus = "cancelled";
+    session.candidate = null;
+    await clearCitizenVisualization(sessionId, instructionId, "operator-cancelled");
+    await notify(sessionId, "dispatcher", "visual:cancelled", {
+      sessionId,
+      instructionId
+    });
+    return { sessionId, instructionId, status: "cancelled" };
+  }
+
+  function getMode(sessionId) {
+    assertSessionId(sessionId);
+    return getSession(sessionId).mode;
+  }
+
+  async function closeSession(sessionId, reason) {
+    assertSessionId(sessionId);
+    const session = sessions.get(sessionId);
+    sessions.delete(sessionId);
+
+    if (session) {
+      session.matchRevision += 1;
+      if (session.activeInstructionId) {
+        await clearCitizenVisualization(
+          sessionId,
+          session.activeInstructionId,
+          reason
+        );
+      }
+    }
+
+    await (notificationQueues.get(sessionId) || Promise.resolve());
+    notificationQueues.delete(sessionId);
+    cleanupTranscriptSession(sessionId);
+  }
+
+  async function disconnectSession(sessionId) {
+    assertSessionId(sessionId);
+    const session = sessions.get(sessionId);
+    if (!session) {
+      return;
+    }
+
+    session.lifecycleRevision += 1;
+    session.matchRevision += 1;
+    const instructionId = session.activeInstructionId;
+    const previousStatus = session.matchStatus;
+    session.candidate = null;
+    session.matchStatus = instructionId ? "disconnected" : "idle";
+
+    if (instructionId) {
+      await clearCitizenVisualization(
+        sessionId,
+        instructionId,
+        "participant-disconnected"
+      );
+      if (["matching", "pending", "displayed"].includes(previousStatus)) {
+        await notify(sessionId, "dispatcher", "visual:cancelled", {
+          sessionId,
+          instructionId,
+          reason: "participant-disconnected"
+        });
+      }
+    }
+  }
+
+  return {
+    approve,
+    cancelVisualization,
+    closeSession,
+    disconnectSession,
+    getMode,
+    processTranscript,
+    setMode
+  };
+}
+
+module.exports = { createInstructionCoordinator };

@@ -1,6 +1,8 @@
 import CitizenPage from "./pages/CitizenPage.jsx";
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
+import CitizenCallVisual from "./components/CitizenCallVisual.jsx";
+import DispatcherVisualPanel from "./components/DispatcherVisualPanel.jsx";
 import VoiceCall from "./components/VoiceCall.jsx";
 import "./App.css";
 
@@ -192,6 +194,24 @@ function App() {
               roomStatus={room.status}
             />
           )}
+          {socket && room && room.status !== "ended" &&
+            connectionInfo.role === "dispatcher" && (
+              <DispatcherVisualPanel
+                key={`${room.sessionId}:${socket.id || "socket"}`}
+                socket={socket}
+                sessionId={room.sessionId}
+                roomStatus={room.status}
+              />
+            )}
+          {socket && room && room.status !== "ended" &&
+            connectionInfo.role === "citizen" && (
+              <CitizenCallVisual
+                key={`${room.sessionId}:${socket.id || "socket"}`}
+                socket={socket}
+                sessionId={room.sessionId}
+                roomStatus={room.status}
+              />
+            )}
           {room?.status !== "ended" && room && (
             <button className="end-button" onClick={endCall} disabled={!socket || isEnding}>
               {isEnding ? "Ending call..." : "End call"}

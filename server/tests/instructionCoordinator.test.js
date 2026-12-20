@@ -1,0 +1,457 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const {
+  createInstructionCoordinator
+} = require("../services/instructionCoordinator");
+const {
+  registerVisualInstructionSocketHandlers
+} = require("../socket/visualInstructionSocket");
+
+function createDeferred() {
+  let resolve;
+  const promise = new Promise((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
+function createMatch(sessionId, instructionId, mediaId = `media-${instructionId}`) {
+  return {
+    sessionId,
+    instructionId,
+    mediaId,
+    mediaUrl: `/media/animations/${mediaId}.svg`,
+    mediaType: "animation",
+    similarityScore: 0.9
+  };
+}
+
+function createCoordinatorHarness({
+  results,
+  matcher,
+  onMatchingError,
+  allowAutomaticMode = false
+} = {}) {
+  const emissions = [];
+  const cleanedSessions = [];
+  const transcriptResults = [...(results || [])];
+  let matchCount = 0;
+  const activeSessions = new Set(["session-a"]);
+  const coordinator = createInstructionCoordinator({
+    async handleTranscript() {
+      return transcriptResults.shift();
+    },
+    cleanupTranscriptSession(sessionId) {
+      cleanedSessions.push(sessionId);
+    },
+    async matchVisualInstruction(input) {
+      matchCount += 1;
+      if (matcher) {
+        return matcher(input);
+      }
+      return createMatch(input.sessionId, input.instructionId);
+    },
+    getRoomStatus(sessionId) {
+      return activeSessions.has(sessionId) ? "active" : "ended";
+    },
+    allowAutomaticMode,
+    emitToRole(sessionId, role, event, payload) {
+      emissions.push({ sessionId, role, event, payload });
+    },
+    onMatchingError
+  });
+
+  return {
+    activeSessions,
+    coordinator,
+    emissions,
+    cleanedSessions,
+    getMatchCount: () => matchCount
+  };
+}
+
+function matchResult(instructionId, text = "Raise your hand.") {
+  return {
+    sessionId: "session-a",
+    status: "MATCH",
+    instructionId,
+    transcriptIds: [`transcript-${instructionId}`],
+    text
+  };
+}
+
+test("controlled mode is the default and approval is required before display", async () => {
+  const harness = createCoordinatorHarness({
+    results: [matchResult("instruction-1")]
+  });
+  const { coordinator, emissions } = harness;
+
+  assert.equal(coordinator.getMode("session-a"), "controlled");
+  const result = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+
+  assert.equal(result.visualStatus, "pending");
+  assert.deepEqual(
+    emissions.map(({ role, event }) => ({ role, event })),
+    [{ role: "dispatcher", event: "visual:proposal" }]
+  );
+  assert.equal(emissions[0].payload.text, "Raise your hand.");
+  assert.equal(emissions[0].payload.mediaId, "media-instruction-1");
+
+  await coordinator.approve("session-a", "instruction-1");
+  assert.equal(emissions.at(-1).role, "citizen");
+  assert.equal(emissions.at(-1).event, "visual:display");
+  assert.equal(emissions.at(-1).payload.text, "Raise your hand.");
+
+  await coordinator.cancelVisualization("session-a", "instruction-1");
+  assert.equal(emissions.at(-2).event, "visual:clear");
+  assert.equal(emissions.at(-1).event, "visual:cancelled");
+  assert.equal(harness.getMatchCount(), 1);
+});
+
+test("automatic mode displays valid matches and changing to controlled hides them", async () => {
+  const harness = createCoordinatorHarness({
+    allowAutomaticMode: true,
+    results: [matchResult("instruction-1")]
+  });
+  const { coordinator, emissions } = harness;
+
+  await coordinator.setMode("session-a", "automatic");
+  const result = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(result.visualStatus, "displayed");
+  assert.deepEqual(
+    emissions.map(({ role, event }) => ({ role, event })),
+    [
+      { role: "dispatcher", event: "visual:proposal" },
+      { role: "citizen", event: "visual:display" }
+    ]
+  );
+  assert.equal(emissions[0].payload.text, "Raise your hand.");
+
+  await coordinator.setMode("session-a", "controlled");
+  assert.equal(emissions.at(-2).event, "visual:clear");
+  assert.equal(emissions.at(-1).event, "visual:proposal");
+});
+
+test("automatic mode requires explicit demo-server configuration", async () => {
+  const harness = createCoordinatorHarness();
+
+  await assert.rejects(
+    harness.coordinator.setMode("session-a", "automatic"),
+    { code: "AUTOMATIC_MODE_DISABLED" }
+  );
+  assert.equal(harness.coordinator.getMode("session-a"), "controlled");
+});
+
+test("late match results for a replaced instruction are discarded", async () => {
+  const firstMatch = createDeferred();
+  const firstStarted = createDeferred();
+  const harness = createCoordinatorHarness({
+    allowAutomaticMode: true,
+    results: [matchResult("instruction-1"), matchResult("instruction-2")],
+    matcher(input) {
+      if (input.instructionId === "instruction-1") {
+        firstStarted.resolve();
+        return firstMatch.promise;
+      }
+      return createMatch(input.sessionId, input.instructionId);
+    }
+  });
+  const { coordinator, emissions } = harness;
+  await coordinator.setMode("session-a", "automatic");
+
+  const first = coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  await firstStarted.promise;
+
+  await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  firstMatch.resolve(createMatch("session-a", "instruction-1"));
+  const firstResult = await first;
+
+  assert.equal(firstResult.visualStatus, "stale");
+  assert.deepEqual(
+    emissions
+      .filter(({ event }) => event === "visual:display")
+      .map(({ payload }) => payload.instructionId),
+    ["instruction-2"]
+  );
+});
+
+test("room cleanup invalidates an in-flight match and clears transcript state", async () => {
+  const pendingMatch = createDeferred();
+  const matchStarted = createDeferred();
+  const harness = createCoordinatorHarness({
+    allowAutomaticMode: true,
+    results: [matchResult("instruction-1")],
+    matcher() {
+      matchStarted.resolve();
+      return pendingMatch.promise;
+    }
+  });
+  const { coordinator, emissions, cleanedSessions } = harness;
+
+  await coordinator.setMode("session-a", "automatic");
+  const processing = coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  await matchStarted.promise;
+  await coordinator.closeSession("session-a", "room-ending");
+  pendingMatch.resolve(createMatch("session-a", "instruction-1"));
+
+  const result = await processing;
+  assert.equal(result.visualStatus, "stale");
+  assert.deepEqual(cleanedSessions, ["session-a"]);
+  assert.equal(
+    emissions.some(({ event }) => event === "visual:display"),
+    false
+  );
+  assert.equal(emissions.at(-1).event, "visual:clear");
+});
+
+test("temporary disconnect clears visuals but preserves history and allows new instructions", async () => {
+  const harness = createCoordinatorHarness({
+    allowAutomaticMode: true,
+    results: [
+      matchResult("instruction-1"),
+      matchResult("instruction-1"),
+      matchResult("instruction-2")
+    ]
+  });
+  const { activeSessions, coordinator, emissions, cleanedSessions } = harness;
+
+  await coordinator.setMode("session-a", "automatic");
+  await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(emissions.at(-1).event, "visual:display");
+
+  activeSessions.delete("session-a");
+  await coordinator.disconnectSession("session-a");
+  assert.equal(emissions.at(-2).event, "visual:clear");
+  assert.equal(emissions.at(-1).event, "visual:cancelled");
+  assert.deepEqual(cleanedSessions, []);
+
+  activeSessions.add("session-a");
+  const repeated = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(repeated.visualStatus, "not-restored");
+  assert.equal(harness.getMatchCount(), 1);
+  assert.equal(coordinator.getMode("session-a"), "automatic");
+
+  await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(harness.getMatchCount(), 2);
+  assert.equal(emissions.at(-1).event, "visual:display");
+  assert.equal(emissions.at(-1).payload.instructionId, "instruction-2");
+  assert.deepEqual(cleanedSessions, []);
+});
+
+test("temporary disconnect invalidates a match still in flight", async () => {
+  const pendingMatch = createDeferred();
+  const matchStarted = createDeferred();
+  const harness = createCoordinatorHarness({
+    allowAutomaticMode: true,
+    results: [matchResult("instruction-1")],
+    matcher() {
+      matchStarted.resolve();
+      return pendingMatch.promise;
+    }
+  });
+  const { activeSessions, coordinator, emissions, cleanedSessions } = harness;
+
+  await coordinator.setMode("session-a", "automatic");
+  const processing = coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  await matchStarted.promise;
+
+  activeSessions.delete("session-a");
+  await coordinator.disconnectSession("session-a");
+  activeSessions.add("session-a");
+  pendingMatch.resolve(createMatch("session-a", "instruction-1"));
+
+  const result = await processing;
+  assert.equal(result.visualStatus, "stale");
+  assert.equal(
+    emissions.some(({ event }) => event === "visual:display"),
+    false
+  );
+  assert.deepEqual(cleanedSessions, []);
+});
+
+test("no match and model failures never display media or fail the call workflow", async () => {
+  const errors = [];
+  const noMatchHarness = createCoordinatorHarness({
+    results: [matchResult("instruction-1")],
+    matcher: async () => null
+  });
+  const noMatchResult = await noMatchHarness.coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(noMatchResult.visualStatus, "no-match");
+  assert.equal(
+    noMatchHarness.emissions.some(({ event }) => event === "visual:display"),
+    false
+  );
+
+  const unavailableHarness = createCoordinatorHarness({
+    results: [matchResult("instruction-2")],
+    matcher: async () => {
+      throw new Error("model unavailable");
+    },
+    onMatchingError(error) {
+      errors.push(error.message);
+    }
+  });
+  const unavailableResult = await unavailableHarness.coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(unavailableResult.visualStatus, "unavailable");
+  assert.deepEqual(errors, ["model unavailable"]);
+  assert.equal(
+    unavailableHarness.emissions.some(({ event }) => event === "visual:display"),
+    false
+  );
+});
+
+test("a cancelled instruction stays hidden while a new instruction can be matched", async () => {
+  const harness = createCoordinatorHarness({
+    results: [
+      matchResult("instruction-1"),
+      matchResult("instruction-1"),
+      matchResult("instruction-2")
+    ]
+  });
+  const { coordinator, emissions } = harness;
+
+  await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  await coordinator.cancelVisualization("session-a", "instruction-1");
+  await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(harness.getMatchCount(), 1);
+
+  await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(harness.getMatchCount(), 2);
+  assert.equal(emissions.at(-1).payload.instructionId, "instruction-2");
+});
+
+function createSocket(id, participant) {
+  const handlers = new Map();
+  const emitted = [];
+  return {
+    id,
+    data: participant ? { participant } : {},
+    handlers,
+    emitted,
+    on(event, handler) {
+      handlers.set(event, handler);
+    },
+    emit(event, payload) {
+      emitted.push({ event, payload });
+    },
+    receive(event, ...args) {
+      const handler = handlers.get(event);
+      return handler ? handler(...args) : undefined;
+    }
+  };
+}
+
+test("visual socket controls require an authenticated dispatcher and accept no client transcripts", async () => {
+  let onConnection;
+  const calls = [];
+  const io = {
+    on(event, handler) {
+      if (event === "connection") {
+        onConnection = handler;
+      }
+    }
+  };
+  const coordinator = {
+    getMode: () => "controlled",
+    setMode: async (sessionId, mode) => ({ sessionId, mode }),
+    approve: async (sessionId, instructionId) => ({ sessionId, instructionId }),
+    cancelVisualization: async (sessionId, instructionId) => ({
+      sessionId,
+      instructionId
+    }),
+    closeSession(sessionId, reason) {
+      calls.push({ sessionId, reason });
+    },
+    disconnectSession(sessionId) {
+      calls.push({ sessionId, reason: "temporary-disconnect" });
+    }
+  };
+  const roomService = {
+    getPublicRoom: () => ({ status: "active" })
+  };
+  registerVisualInstructionSocketHandlers(io, roomService, coordinator);
+
+  const dispatcher = createSocket("dispatcher", {
+    sessionId: "session-a",
+    role: "dispatcher"
+  });
+  const citizen = createSocket("citizen", {
+    sessionId: "session-a",
+    role: "citizen"
+  });
+  const unauthenticated = createSocket("unauthenticated");
+  onConnection(dispatcher);
+  onConnection(citizen);
+  onConnection(unauthenticated);
+
+  const dispatcherMode = await new Promise((resolve) => {
+    dispatcher.receive("visual:mode:set", { mode: "automatic" }, resolve);
+  });
+  assert.deepEqual(dispatcherMode, {
+    ok: true,
+    sessionId: "session-a",
+    mode: "automatic"
+  });
+
+  const citizenMode = await new Promise((resolve) => {
+    citizen.receive("visual:mode:set", { mode: "automatic" }, resolve);
+  });
+  assert.equal(citizenMode.error.code, "DISPATCHER_REQUIRED");
+
+  const unauthenticatedMode = await new Promise((resolve) => {
+    unauthenticated.receive("visual:mode:set", { mode: "automatic" }, resolve);
+  });
+  assert.equal(unauthenticatedMode.error.code, "NOT_A_PARTICIPANT");
+
+  assert.equal(dispatcher.handlers.has("transcript"), false);
+  assert.equal(dispatcher.handlers.has("transcript:event"), false);
+  await dispatcher.receive("room:end");
+  dispatcher.receive("disconnect");
+  assert.deepEqual(calls, [
+    { sessionId: "session-a", reason: "room-ending" },
+    { sessionId: "session-a", reason: "temporary-disconnect" }
+  ]);
+});
