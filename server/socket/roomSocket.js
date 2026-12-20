@@ -1,0 +1,454 @@
+function getErrorResponse(error) {
+  if (error.code) {
+    return { ok: false, error: { code: error.code, message: error.message } };
+  }
+
+  console.error("Room socket error:", error);
+  return {
+    ok: false,
+    error: { code: "INTERNAL_ERROR", message: "An unexpected error occurred" }
+  };
+}
+
+function validateSignal(payload) {
+  if (!payload || typeof payload !== "object") {
+    throw Object.assign(new Error("Invalid signaling message"), {
+      code: "INVALID_SIGNAL"
+    });
+  }
+
+  if (payload.type === "offer" || payload.type === "answer") {
+    const description = payload.description;
+    if (
+      !description ||
+      description.type !== payload.type ||
+      typeof description.sdp !== "string" ||
+      description.sdp.length === 0 ||
+      description.sdp.length > 262144
+    ) {
+      throw Object.assign(new Error("Invalid session description"), {
+        code: "INVALID_SIGNAL"
+      });
+    }
+
+    return {
+      type: payload.type,
+      description: { type: description.type, sdp: description.sdp }
+    };
+  }
+
+  if (payload.type === "ice-candidate") {
+    const candidate = payload.candidate;
+    if (
+      !candidate ||
+      typeof candidate !== "object" ||
+      typeof candidate.candidate !== "string" ||
+      candidate.candidate.length > 8192 ||
+      (candidate.sdpMid !== null &&
+        candidate.sdpMid !== undefined &&
+        typeof candidate.sdpMid !== "string") ||
+      (candidate.sdpMLineIndex !== null &&
+        candidate.sdpMLineIndex !== undefined &&
+        (!Number.isInteger(candidate.sdpMLineIndex) ||
+          candidate.sdpMLineIndex < 0)) ||
+      (candidate.usernameFragment !== null &&
+        candidate.usernameFragment !== undefined &&
+        typeof candidate.usernameFragment !== "string")
+    ) {
+      throw Object.assign(new Error("Invalid ICE candidate"), {
+        code: "INVALID_SIGNAL"
+      });
+    }
+
+    return {
+      type: payload.type,
+      candidate: {
+        candidate: candidate.candidate,
+        sdpMid: candidate.sdpMid ?? null,
+        sdpMLineIndex: candidate.sdpMLineIndex ?? null,
+        usernameFragment: candidate.usernameFragment ?? null
+      }
+    };
+  }
+
+  throw Object.assign(new Error("Unsupported signaling message"), {
+    code: "INVALID_SIGNAL"
+  });
+}
+
+function registerRoomSocketHandlers(io, roomService, { endTimeoutMs = 5000 } = {}) {
+  const roles = ["dispatcher", "citizen"];
+  const endings = new Map();
+  const audioStreams = new Map();
+  const roomParticipants = new Map();
+
+  function getAudioStreams(sessionId) {
+    let streams = audioStreams.get(sessionId);
+    if (!streams) {
+      streams = new Map();
+      audioStreams.set(sessionId, streams);
+    }
+    return streams;
+  }
+
+  function maybeFinishRoom(sessionId, reason) {
+    const ending = endings.get(sessionId);
+    if (!ending || ending.finished) {
+      return;
+    }
+
+    const allParticipantsReady = ending.expectedRoles.every((role) =>
+      ending.readyRoles.has(role)
+    );
+    const allConnectedStreamsEnded = [...ending.requiredAudioRoles].every(
+      (role) =>
+        ending.audioEndedRoles.has(role) || ending.disconnectedRoles.has(role)
+    );
+    if (
+      reason !== "timeout" &&
+      (!allParticipantsReady || !allConnectedStreamsEnded)
+    ) {
+      return;
+    }
+
+    ending.finished = true;
+    clearTimeout(ending.timer);
+    endings.delete(sessionId);
+
+    const missingAudioEnd = [...ending.requiredAudioRoles].filter(
+      (role) => !ending.audioEndedRoles.has(role)
+    );
+    const missingParticipants = ending.expectedRoles.filter(
+      (role) => !ending.readyRoles.has(role)
+    );
+    const completion =
+      missingAudioEnd.length === 0 && missingParticipants.length === 0
+        ? "normal"
+        : "incomplete";
+    let endReason = "normal";
+    if (completion === "incomplete") {
+      endReason =
+        ending.disconnectedRoles.size > 0
+          ? "participant_disconnected"
+          : reason;
+    }
+    const room = roomService.finishRoom(sessionId);
+    const result = {
+      ok: true,
+      room,
+      completion,
+      reason: endReason,
+      missingAudioEnd,
+      missingParticipants
+    };
+
+    for (const participantSocket of ending.participantSockets.values()) {
+      participantSocket.data.roomEndPending = true;
+      participantSocket.data.roomEndResult = result;
+    }
+
+    audioStreams.delete(sessionId);
+    roomParticipants.delete(sessionId);
+    io.to(sessionId).emit("room:updated", room);
+    for (const acknowledge of ending.acknowledgements) {
+      acknowledge(result);
+    }
+    io.in(sessionId).disconnectSockets(true);
+  }
+
+  io.on("connection", (socket) => {
+    socket.use(([event, payload], next) => {
+      const participant = socket.data.participant;
+      const streams = participant && audioStreams.get(participant.sessionId);
+      const stream = streams?.get(participant?.role);
+      const ending = participant && endings.get(participant.sessionId);
+
+      if (
+        event === "audio:start" &&
+        (ending || payload?.sessionId !== participant?.sessionId)
+      ) {
+        next(new Error("Audio streaming is not available for this room."));
+        return;
+      }
+
+      if (
+        event === "audio:chunk" &&
+        (!participant ||
+          ending ||
+          payload?.sessionId !== participant.sessionId ||
+          payload?.speaker !== participant.role ||
+          !stream ||
+          stream.socketId !== socket.id ||
+          stream.ended)
+      ) {
+        next(new Error("The audio stream is no longer active."));
+        return;
+      }
+
+      next();
+    });
+
+    socket.on("room:join", async (payload, acknowledge) => {
+      const respond = typeof acknowledge === "function" ? acknowledge : () => {};
+
+      try {
+        if (payload?.sessionId && endings.has(payload.sessionId)) {
+          throw Object.assign(new Error("This call is ending"), {
+            code: "ROOM_ENDING"
+          });
+        }
+        const currentParticipant = socket.data.participant;
+        if (
+          currentParticipant &&
+          (currentParticipant.sessionId !== (payload && payload.sessionId) ||
+            currentParticipant.role !== (payload && payload.role))
+        ) {
+          throw Object.assign(new Error("A socket can only join one room and role"), {
+            code: "SOCKET_ALREADY_JOINED"
+          });
+        }
+
+        const room = roomService.connectParticipant({
+          sessionId: payload && payload.sessionId,
+          role: payload && payload.role,
+          token: payload && payload.token,
+          socketId: socket.id
+        });
+
+        await socket.join(room.sessionId);
+        socket.data.participant = {
+          sessionId: room.sessionId,
+          role: payload.role
+        };
+        let participants = roomParticipants.get(room.sessionId);
+        if (!participants) {
+          participants = new Map();
+          roomParticipants.set(room.sessionId, participants);
+        }
+        participants.set(payload.role, socket);
+        respond({ ok: true, room });
+        io.to(room.sessionId).emit("room:updated", room);
+      } catch (error) {
+        respond(getErrorResponse(error));
+      }
+    });
+
+    socket.on("room:end", (acknowledge) => {
+      const respond = typeof acknowledge === "function" ? acknowledge : () => {};
+      const participant = socket.data.participant;
+
+      try {
+        if (!participant) {
+          throw Object.assign(new Error("Join a room before ending a call"), {
+            code: "NOT_A_PARTICIPANT"
+          });
+        }
+
+        const room = roomService.getPublicRoom(participant.sessionId);
+        if (room.status === "ended") {
+          respond({ ok: true, room, completion: "normal", alreadyEnded: true });
+          return;
+        }
+
+        socket.data.roomEndPending = true;
+        let ending = endings.get(participant.sessionId);
+        if (!ending) {
+          const expectedRoles = roles.filter(
+            (role) => room.participants[role].status === "connected"
+          );
+          const streams = audioStreams.get(participant.sessionId);
+          const requiredAudioRoles = new Set(
+            [...(streams || new Map()).entries()]
+              .filter(([, stream]) => stream.started && !stream.ended)
+              .map(([role]) => role)
+          );
+          ending = {
+            expectedRoles,
+            requiredAudioRoles,
+            readyRoles: new Set(),
+            audioEndedRoles: new Set(
+              [...(streams || new Map()).entries()]
+                .filter(([, stream]) => stream.ended)
+                .map(([role]) => role)
+            ),
+            disconnectedRoles: new Set(
+              roles.filter((role) => !expectedRoles.includes(role))
+            ),
+            participantSockets: new Map(
+              roomParticipants.get(participant.sessionId) || []
+            ),
+            acknowledgements: [],
+            finished: false,
+            timer: null
+          };
+          endings.set(participant.sessionId, ending);
+          ending.timer = setTimeout(
+            () => maybeFinishRoom(participant.sessionId, "timeout"),
+            endTimeoutMs
+          );
+          io.to(participant.sessionId).emit("room:end:request", {
+            sessionId: participant.sessionId
+          });
+        }
+
+        ending.acknowledgements.push(respond);
+        maybeFinishRoom(participant.sessionId, "ready");
+      } catch (error) {
+        respond(getErrorResponse(error));
+      }
+    });
+
+    socket.on("room:end:ready", (payload, acknowledge) => {
+      const respond = typeof acknowledge === "function" ? acknowledge : () => {};
+      const participant = socket.data.participant;
+      const ending = participant && endings.get(participant.sessionId);
+      if (
+        !participant ||
+        payload?.sessionId !== participant.sessionId ||
+        !ending ||
+        !ending.expectedRoles.includes(participant.role)
+      ) {
+        respond({
+          ok: false,
+          error: {
+            code: "ROOM_NOT_ENDING",
+            message: "There is no active call-ending request for this participant."
+          }
+        });
+        return;
+      }
+
+      socket.data.roomEndPending = true;
+      socket.data.roomEndReady = true;
+      ending.readyRoles.add(participant.role);
+      respond({ ok: true });
+      maybeFinishRoom(participant.sessionId, "ready");
+    });
+
+    socket.on("audio:start", (payload) => {
+      const participant = socket.data.participant;
+      if (
+        !participant ||
+        payload?.sessionId !== participant.sessionId ||
+        payload?.speaker !== participant.role ||
+        endings.has(participant.sessionId) ||
+        roomService.getPublicRoom(participant.sessionId).status !== "active"
+      ) {
+        return;
+      }
+
+      getAudioStreams(participant.sessionId).set(participant.role, {
+        socketId: socket.id,
+        started: true,
+        ended: false
+      });
+    });
+
+    socket.on("audio:end", (payload, acknowledge) => {
+      const respond = typeof acknowledge === "function" ? acknowledge : () => {};
+      const participant = socket.data.participant;
+      if (
+        !participant ||
+        payload?.sessionId !== participant.sessionId ||
+        payload?.speaker !== participant.role
+      ) {
+        respond({
+          ok: false,
+          error: {
+            code: "NOT_A_PARTICIPANT",
+            message: "Only an authenticated participant can end an audio stream."
+          }
+        });
+        return;
+      }
+
+      const stream = audioStreams
+        .get(participant.sessionId)
+        ?.get(participant.role);
+      if (stream?.socketId === socket.id && stream.started) {
+        stream.ended = true;
+        const ending = endings.get(participant.sessionId);
+        if (ending?.requiredAudioRoles.has(participant.role)) {
+          ending.audioEndedRoles.add(participant.role);
+        }
+      }
+
+      respond({ ok: true });
+      maybeFinishRoom(participant.sessionId, "ready");
+    });
+
+    socket.on("webrtc:signal", (payload, acknowledge) => {
+      const respond = typeof acknowledge === "function" ? acknowledge : () => {};
+      const participant = socket.data.participant;
+
+      try {
+        if (!participant) {
+          throw Object.assign(new Error("Join a room before sending signaling messages"), {
+            code: "NOT_A_PARTICIPANT"
+          });
+        }
+
+        if (endings.has(participant.sessionId)) {
+          throw Object.assign(new Error("The call is ending"), {
+            code: "ROOM_ENDING"
+          });
+        }
+
+        const room = roomService.getPublicRoom(participant.sessionId);
+        if (room.status !== "active") {
+          throw Object.assign(new Error("Both participants must be connected to signal"), {
+            code: "ROOM_NOT_ACTIVE"
+          });
+        }
+
+        const signal = validateSignal(payload);
+        socket.to(participant.sessionId).emit("webrtc:signal", {
+          ...signal,
+          from: participant.role
+        });
+        respond({ ok: true });
+      } catch (error) {
+        respond(getErrorResponse(error));
+      }
+    });
+
+    socket.on("disconnect", () => {
+      const participant = socket.data.participant;
+      if (!participant) {
+        return;
+      }
+
+      const ending = endings.get(participant.sessionId);
+      if (ending && ending.expectedRoles.includes(participant.role)) {
+        socket.data.roomEndPending = true;
+        ending.disconnectedRoles.add(participant.role);
+        ending.readyRoles.add(participant.role);
+      }
+      const participants = roomParticipants.get(participant.sessionId);
+      if (participants?.get(participant.role) === socket) {
+        participants.delete(participant.role);
+        if (participants.size === 0) {
+          roomParticipants.delete(participant.sessionId);
+        }
+      }
+      const stream = audioStreams
+        .get(participant.sessionId)
+        ?.get(participant.role);
+      if (stream?.socketId === socket.id) {
+        stream.disconnected = true;
+      }
+
+      const room = roomService.disconnectParticipant({
+        sessionId: participant.sessionId,
+        role: participant.role,
+        socketId: socket.id
+      });
+      if (room) {
+        io.to(room.sessionId).emit("room:updated", room);
+      }
+      maybeFinishRoom(participant.sessionId, "ready");
+    });
+  });
+}
+
+module.exports = { registerRoomSocketHandlers, validateSignal };
