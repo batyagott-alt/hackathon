@@ -147,7 +147,10 @@ function getMediaRecommendation(mediaId, catalog) {
     mediaType: item.mediaType,
     similarityScore: null,
     approved: false,
-    requiresOperatorApproval: true
+    requiresOperatorApproval: true,
+    demoAutoDisplay:
+      item.isDemo === true &&
+      item.medicalReviewStatus !== "unreviewed_prototype"
   };
 }
 

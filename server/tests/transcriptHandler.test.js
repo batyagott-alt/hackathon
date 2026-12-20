@@ -475,7 +475,8 @@ test("handleTranscript returns a catalog-validated visual recommendation for app
     mediaType: "animation",
     similarityScore: null,
     approved: false,
-    requiresOperatorApproval: true
+    requiresOperatorApproval: true,
+    demoAutoDisplay: true
   });
 });
 

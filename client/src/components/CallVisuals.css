@@ -1,0 +1,90 @@
+.call-visual-panel {
+  margin-top: 24px;
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--voice-panel);
+}
+
+.call-visual-panel__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.call-visual-panel__heading h3 {
+  margin: 4px 0 0;
+  color: var(--text-h);
+  font-size: 19px;
+}
+
+.call-visual-panel__mode {
+  display: grid;
+  gap: 5px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.call-visual-panel__mode select {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-h);
+  font: inherit;
+}
+
+.call-visual-panel__content {
+  margin-top: 18px;
+}
+
+.call-visual-panel__instruction {
+  margin: 0 0 12px;
+  color: var(--text-h);
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.call-visual-panel__status,
+.call-visual-panel__empty {
+  margin: 12px 0 0;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.call-visual-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.call-visual-panel__actions .primary-button,
+.call-visual-panel__actions .end-button {
+  margin-top: 14px;
+}
+
+.call-visual-panel .visual-guide__canvas {
+  min-height: 210px;
+  padding: 12px;
+}
+
+.call-visual-panel .visual-guide__media {
+  max-height: 230px;
+}
+
+@media (max-width: 560px) {
+  .call-visual-panel {
+    padding: 17px;
+  }
+
+  .call-visual-panel__heading {
+    flex-direction: column;
+  }
+
+  .call-visual-panel__mode {
+    width: 100%;
+  }
+}

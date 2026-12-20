@@ -1,0 +1,572 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const {
+  registerTranscriptSocket,
+  publishInstruction,
+  cancelInstruction,
+  endTranscriptionSession
+} = require("../socket/transcriptSocket");
+const { transcriptionService } = require("../services/transcriptionService");
+const { translationService } = require("../services/translationService");
+const { ttsService } = require("../services/ttsService");
+const { instructionTtsService } = require("../services/instructionTtsService");
+
+function createSocket(id, context) {
+  const handlers = new Map();
+  const emitted = [];
+  return {
+    id,
+    data: context ? { liveAidParticipant: context } : {},
+    emitted,
+    handlers,
+    on(event, handler) {
+      const eventHandlers = handlers.get(event) || [];
+      eventHandlers.push(handler);
+      handlers.set(event, eventHandlers);
+    },
+    emit(event, payload) {
+      emitted.push({ event, payload });
+    },
+    join() {},
+    disconnect() {
+      for (const handler of handlers.get("disconnect") || []) {
+        handler();
+      }
+    },
+    trigger(event, ...args) {
+      for (const handler of handlers.get(event) || []) {
+        handler(...args);
+      }
+    }
+  };
+}
+
+function createIo() {
+  const emitted = [];
+  return {
+    emitted,
+    to(room) {
+      return {
+        emit(event, payload) {
+          emitted.push({ room, event, payload });
+        }
+      };
+    }
+  };
+}
+
+test("socket audio handlers enforce authenticated identity, binary size, and sequence", async () => {
+  const original = {
+    subscribeTranscripts: transcriptionService.subscribeTranscripts,
+    startStream: transcriptionService.startStream,
+    sendAudio: transcriptionService.sendAudio,
+    endStream: transcriptionService.endStream,
+    getSessionState: transcriptionService.getSessionState,
+    cleanupSession: transcriptionService.cleanupSession
+  };
+  const sentAudio = [];
+  let closed = 0;
+  let streamCount = 0;
+  transcriptionService.subscribeTranscripts = () => () => {};
+  transcriptionService.startStream = (sessionId, speaker) => ({
+    sessionId,
+    speaker,
+    streamId: `mock-stream-${++streamCount}`
+  });
+  transcriptionService.sendAudio = (...args) => sentAudio.push(args);
+  transcriptionService.endStream = async () => {
+    closed += 1;
+    return { alreadyClosed: false };
+  };
+  transcriptionService.getSessionState = () => ({ sessionId: "socket-test" });
+  transcriptionService.cleanupSession = async () => [];
+
+  try {
+    const io = createIo();
+    const unauthorized = createSocket("unauthorized");
+    registerTranscriptSocket(io, unauthorized);
+    assert.equal(unauthorized.emitted[0].event, "transcript:error");
+    assert.equal(unauthorized.emitted[0].payload.code, "AUTH_REQUIRED");
+
+    const socket = createSocket("dispatcher-socket", {
+      participantId: "dispatcher-1",
+      sessionId: "socket-test",
+      speaker: "dispatcher"
+    });
+    const disconnect = registerTranscriptSocket(io, socket);
+    let startAcknowledgement;
+    await new Promise((resolve) => socket.trigger("audio:start", {
+      sessionId: "socket-test",
+      speaker: "dispatcher"
+    }, (result) => {
+      startAcknowledgement = result;
+      resolve();
+    }));
+    assert.equal(startAcknowledgement.ok, true);
+
+    socket.trigger("audio:chunk", {
+      sessionId: "socket-test",
+      speaker: "dispatcher",
+      sequence: 0,
+      audio: Buffer.alloc(3200)
+    });
+    assert.equal(sentAudio.length, 1);
+    assert.equal(sentAudio[0][2].length, 3200);
+
+    socket.trigger("audio:chunk", {
+      sessionId: "socket-test",
+      speaker: "dispatcher",
+      sequence: 2,
+      audio: Buffer.alloc(3200)
+    });
+    assert.equal(closed, 1);
+    assert.ok(socket.emitted.some((event) => (
+      event.event === "transcript:error" && event.payload.code === "INVALID_AUDIO"
+    )));
+    disconnect();
+  } finally {
+    Object.assign(transcriptionService, original);
+  }
+});
+
+test("reconnect starts a new stream with sequence zero after the old stream closes", async () => {
+  const original = {
+    subscribeTranscripts: transcriptionService.subscribeTranscripts,
+    startStream: transcriptionService.startStream,
+    sendAudio: transcriptionService.sendAudio,
+    endStream: transcriptionService.endStream,
+    getSessionState: transcriptionService.getSessionState,
+    getTranscriptHistory: transcriptionService.getTranscriptHistory,
+    cleanupSession: transcriptionService.cleanupSession
+  };
+  const sentSequences = [];
+  let activeStreamId = null;
+  let releaseOldClose;
+  let oldClosePromise;
+  let streamCount = 0;
+  transcriptionService.subscribeTranscripts = () => () => {};
+  transcriptionService.getTranscriptHistory = () => [];
+  transcriptionService.getSessionState = () => ({ sessionId: "rapid-reconnect" });
+  transcriptionService.startStream = async () => {
+    if (activeStreamId === "stream-1") {
+      await oldClosePromise;
+      activeStreamId = null;
+    }
+    activeStreamId = `stream-${++streamCount}`;
+    return {
+      sessionId: "rapid-reconnect",
+      speaker: "dispatcher",
+      streamId: activeStreamId
+    };
+  };
+  transcriptionService.sendAudio = (sessionId, speaker, audio) => {
+    sentSequences.push({ sessionId, speaker, bytes: audio.length });
+  };
+  transcriptionService.endStream = async (sessionId, speaker, streamId) => {
+    if (streamId === "stream-1") {
+      if (!oldClosePromise) {
+        oldClosePromise = new Promise((resolve) => {
+          releaseOldClose = () => {
+            activeStreamId = null;
+            resolve({ sessionId, speaker, streamId });
+          };
+        });
+      }
+      return oldClosePromise;
+    }
+    if (activeStreamId === streamId) {
+      activeStreamId = null;
+    }
+    return { sessionId, speaker, streamId };
+  };
+  transcriptionService.cleanupSession = async () => [];
+
+  const sessionId = "rapid-reconnect";
+  try {
+    const first = createSocket("first-connection", {
+      participantId: "dispatcher-reconnect",
+      sessionId,
+      speaker: "dispatcher"
+    });
+    registerTranscriptSocket(createIo(), first, { reconnectionGracePeriodMs: 60_000 });
+    let firstStarted;
+    await new Promise((resolve) => first.trigger("audio:start", {
+      sessionId,
+      speaker: "dispatcher"
+    }, (result) => {
+      firstStarted = result;
+      resolve();
+    }));
+    assert.equal(firstStarted.streamId, "stream-1");
+    first.trigger("audio:chunk", {
+      sessionId,
+      speaker: "dispatcher",
+      sequence: 0,
+      audio: Buffer.alloc(3200)
+    });
+    first.disconnect();
+
+    const second = createSocket("second-connection", {
+      participantId: "dispatcher-reconnect",
+      sessionId,
+      speaker: "dispatcher"
+    });
+    registerTranscriptSocket(createIo(), second, { reconnectionGracePeriodMs: 60_000 });
+    let secondStarted;
+    const startPromise = new Promise((resolve) => second.trigger("audio:start", {
+      sessionId,
+      speaker: "dispatcher"
+    }, (result) => {
+      secondStarted = result;
+      resolve();
+    }));
+    await Promise.resolve();
+    assert.equal(secondStarted, undefined);
+    releaseOldClose();
+    await startPromise;
+    assert.equal(secondStarted.streamId, "stream-2");
+    second.trigger("audio:chunk", {
+      sessionId,
+      speaker: "dispatcher",
+      sequence: 0,
+      audio: Buffer.alloc(3200)
+    });
+    assert.equal(sentSequences.length, 2);
+    assert.deepEqual(sentSequences.map((entry) => entry.bytes), [3200, 3200]);
+    second.disconnect();
+  } finally {
+    await endTranscriptionSession(sessionId);
+    Object.assign(transcriptionService, original);
+  }
+});
+
+test("authenticated reconnect receives bounded final transcript history", async () => {
+  const original = {
+    subscribeTranscripts: transcriptionService.subscribeTranscripts,
+    getTranscriptHistory: transcriptionService.getTranscriptHistory
+  };
+  const history = [
+    { sessionId: "history-reconnect", transcriptId: "final-1", isFinal: true, text: "One" },
+    { sessionId: "history-reconnect", transcriptId: "final-2", isFinal: true, text: "Two" }
+  ];
+  transcriptionService.subscribeTranscripts = () => () => {};
+  transcriptionService.getTranscriptHistory = () => history;
+  try {
+    const socket = createSocket("history-connection", {
+      participantId: "citizen-history",
+      sessionId: "history-reconnect",
+      speaker: "citizen"
+    });
+    registerTranscriptSocket(createIo(), socket, { reconnectionGracePeriodMs: 60_000 });
+    assert.equal(socket.emitted.some((event) => event.event === "transcript:update"), false);
+    let acknowledgement;
+    socket.trigger("transcript:resume", {
+      sessionId: "history-reconnect",
+      speaker: "citizen"
+    }, (result) => { acknowledgement = result; });
+    const restored = socket.emitted.filter((event) => event.event === "transcript:update");
+    assert.deepEqual(restored.map((event) => event.payload.transcriptId), ["final-1", "final-2"]);
+    assert.deepEqual(acknowledgement, { ok: true, count: 2 });
+    socket.disconnect();
+  } finally {
+    await endTranscriptionSession("history-reconnect");
+    Object.assign(transcriptionService, original);
+  }
+});
+
+test("temporary disconnect retains state, while permanent termination cleans it once", async () => {
+  const original = {
+    subscribeTranscripts: transcriptionService.subscribeTranscripts,
+    getTranscriptHistory: transcriptionService.getTranscriptHistory,
+    cleanupSession: transcriptionService.cleanupSession
+  };
+  let cleanups = 0;
+  transcriptionService.subscribeTranscripts = () => () => {};
+  transcriptionService.getTranscriptHistory = () => [];
+  transcriptionService.cleanupSession = async () => {
+    cleanups += 1;
+    return [];
+  };
+  const sessionId = "temporary-disconnect";
+  try {
+    const first = createSocket("temporary-first", {
+      participantId: "same-dispatcher",
+      sessionId,
+      speaker: "dispatcher"
+    });
+    registerTranscriptSocket(createIo(), first, { reconnectionGracePeriodMs: 60_000 });
+    first.disconnect();
+    assert.equal(cleanups, 0);
+
+    const reconnected = createSocket("temporary-second", {
+      participantId: "same-dispatcher",
+      sessionId,
+      speaker: "dispatcher"
+    });
+    registerTranscriptSocket(createIo(), reconnected, { reconnectionGracePeriodMs: 60_000 });
+    assert.equal(reconnected.emitted.some((event) => event.payload?.code === "SESSION_ENDED"), false);
+    const result = await endTranscriptionSession(sessionId);
+    assert.equal(result.alreadyEnded, false);
+    assert.equal(cleanups, 1);
+    assert.equal((await endTranscriptionSession(sessionId)).alreadyEnded, true);
+    assert.equal(cleanups, 1);
+    reconnected.disconnect();
+
+    const late = createSocket("temporary-late", {
+      participantId: "same-dispatcher",
+      sessionId,
+      speaker: "dispatcher"
+    });
+    registerTranscriptSocket(createIo(), late);
+    assert.equal(late.emitted[0].payload.code, "SESSION_ENDED");
+  } finally {
+    Object.assign(transcriptionService, original);
+  }
+});
+
+test("instruction cancellation does not cancel later dispatcher conversation translation", async () => {
+  const original = {
+    transcriptionOn: transcriptionService.on,
+    subscribeTranscripts: transcriptionService.subscribeTranscripts,
+    cleanupSession: transcriptionService.cleanupSession,
+    translate: translationService.translate,
+    cancelRequest: translationService.cancelRequest,
+    translationCancelSession: translationService.cancelSession,
+    ttsCancelSession: ttsService.cancelSession,
+    cancelInstruction: instructionTtsService.cancelInstruction,
+    instructionCleanupSession: instructionTtsService.cleanupSession
+  };
+  const listeners = new Map();
+  const emitted = [];
+  const translated = [];
+  let translationCancellations = 0;
+  transcriptionService.on = (event, listener) => {
+    const callbacks = listeners.get(event) || new Set();
+    callbacks.add(listener);
+    listeners.set(event, callbacks);
+    return () => callbacks.delete(listener);
+  };
+  transcriptionService.subscribeTranscripts = () => () => {};
+  transcriptionService.cleanupSession = async () => [];
+  translationService.translate = async (request) => {
+    translated.push(request);
+    return {
+      status: "translated",
+      translatedText: "La situation est corrigée."
+    };
+  };
+  translationService.cancelRequest = () => {
+    translationCancellations += 1;
+    return 0;
+  };
+  translationService.cancelSession = () => 0;
+  ttsService.cancelSession = () => 0;
+  instructionTtsService.cancelInstruction = () => ({
+    status: "cancelled",
+    alreadyCancelled: false,
+    generationCancelled: false
+  });
+  instructionTtsService.cleanupSession = () => 0;
+
+  try {
+    const io = {
+      to(room) {
+        return {
+          emit(event, payload) {
+            emitted.push({ room, event, payload });
+          }
+        };
+      }
+    };
+    const socket = createSocket("dispatcher-translation-socket", {
+      participantId: "dispatcher-translation",
+      sessionId: "translation-after-cancel",
+      speaker: "dispatcher"
+    });
+    const disconnect = registerTranscriptSocket(io, socket);
+    let cancellationAck;
+    socket.trigger("instruction:cancelled", {
+      sessionId: "translation-after-cancel",
+      instructionId: "older-instruction"
+    }, (result) => { cancellationAck = result; });
+    assert.equal(cancellationAck.ok, true);
+
+    const transcript = {
+      sessionId: "translation-after-cancel",
+      speaker: "dispatcher",
+      transcriptId: "dispatcher-42",
+      originalText: "Correction: use the north entrance.",
+      text: "Correction: use the north entrance.",
+      language: "en",
+      isFinal: true,
+      speechFinal: false,
+      routing: {
+        translationRequired: true,
+        translationTargetLanguage: "fr",
+        translationRequestKey: "conversation-correction-42",
+        sourceLanguage: "en",
+        ttsRequired: false,
+        ttsStatus: "not_applicable"
+      }
+    };
+    for (const listener of listeners.get("transcript") || []) {
+      listener(transcript);
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(translated.length, 1);
+    assert.equal(translated[0].transcriptId, "dispatcher-42");
+    assert.equal(translated[0].originalText, transcript.originalText);
+    assert.equal(translationCancellations, 0);
+    assert.ok(emitted.some((event) => (
+      event.event === "translation:update"
+      && event.payload.transcriptId === "dispatcher-42"
+    )));
+    disconnect();
+  } finally {
+    Object.assign(transcriptionService, {
+      on: original.transcriptionOn,
+      subscribeTranscripts: original.subscribeTranscripts,
+      cleanupSession: original.cleanupSession
+    });
+    Object.assign(translationService, {
+      translate: original.translate,
+      cancelRequest: original.cancelRequest,
+      cancelSession: original.translationCancelSession
+    });
+    ttsService.cancelSession = original.ttsCancelSession;
+    Object.assign(instructionTtsService, {
+      cancelInstruction: original.cancelInstruction,
+      cleanupSession: original.instructionCleanupSession
+    });
+  }
+});
+
+test("socket instruction cancellation is isolated to its instruction and preserves transcript IDs", async () => {
+  const original = {
+    transcriptionOn: transcriptionService.on,
+    subscribeTranscripts: transcriptionService.subscribeTranscripts,
+    cleanupSession: transcriptionService.cleanupSession,
+    translate: translationService.translate,
+    cancelRequest: translationService.cancelRequest,
+    translationCancelSession: translationService.cancelSession,
+    ttsCancelSession: ttsService.cancelSession,
+    cancelInstruction: instructionTtsService.cancelInstruction,
+    instructionCleanupSession: instructionTtsService.cleanupSession
+  };
+  const emitted = [];
+  let cancelCalls = 0;
+  transcriptionService.on = () => () => {};
+  transcriptionService.subscribeTranscripts = () => () => {};
+  transcriptionService.cleanupSession = async () => [];
+  translationService.translate = async () => ({ status: "translated", translatedText: "translated" });
+  translationService.cancelRequest = () => 0;
+  translationService.cancelSession = () => 0;
+  ttsService.cancelSession = () => 0;
+  instructionTtsService.cancelInstruction = (sessionId, instructionId) => {
+    cancelCalls += 1;
+    return { status: "cancelled", sessionId, instructionId };
+  };
+  instructionTtsService.cleanupSession = () => 0;
+
+  try {
+    const io = {
+      to(room) {
+        return {
+          emit(event, payload) {
+            emitted.push({ room, event, payload });
+          }
+        };
+      }
+    };
+    const socket = createSocket("isolated-dispatcher", {
+      participantId: "isolated-dispatcher-id",
+      sessionId: "isolated-instruction-session",
+      speaker: "dispatcher"
+    });
+    const disconnect = registerTranscriptSocket(io, socket);
+    let acknowledgement;
+    socket.trigger("instruction:cancelled", {
+      sessionId: "isolated-instruction-session",
+      instructionId: "old-instruction"
+    }, (result) => { acknowledgement = result; });
+
+    assert.equal(acknowledgement.ok, true);
+    assert.equal(cancelCalls, 1);
+    assert.ok(emitted.some((event) => (
+      event.event === "instruction:cancelled"
+      && event.payload.instructionId === "old-instruction"
+    )));
+    disconnect();
+  } finally {
+    Object.assign(transcriptionService, {
+      on: original.transcriptionOn,
+      subscribeTranscripts: original.subscribeTranscripts,
+      cleanupSession: original.cleanupSession
+    });
+    Object.assign(translationService, {
+      translate: original.translate,
+      cancelRequest: original.cancelRequest,
+      cancelSession: original.translationCancelSession
+    });
+    ttsService.cancelSession = original.ttsCancelSession;
+    Object.assign(instructionTtsService, {
+      cancelInstruction: original.cancelInstruction,
+      cleanupSession: original.instructionCleanupSession
+    });
+  }
+});
+
+test("socket replacement explicitly supersedes only the named active instruction", () => {
+  const sessionId = "instruction-replacement-socket-test";
+  const io = createIo();
+  try {
+    publishInstruction(io, {
+      sessionId,
+      instructionId: "instruction-z",
+      transcriptIds: ["transcript-1"],
+      text: "Move to the entrance."
+    });
+    assert.throws(
+      () => publishInstruction(io, {
+        sessionId,
+        instructionId: "instruction-a",
+        transcriptIds: ["transcript-2"],
+        text: "Use the north entrance."
+      }),
+      { code: "INSTRUCTION_REPLACEMENT_REQUIRED" }
+    );
+
+    const replacement = publishInstruction(io, {
+      sessionId,
+      instructionId: "instruction-a",
+      replacesInstructionId: "instruction-z",
+      transcriptIds: ["transcript-2"],
+      text: "Use the north entrance."
+    });
+    assert.equal(replacement.replacedInstructionId, "instruction-z");
+    assert.equal(instructionTtsService.isActive(sessionId, "instruction-z"), false);
+    assert.equal(instructionTtsService.isActive(sessionId, "instruction-a"), true);
+
+    const cancellationEvents = io.emitted.filter(
+      (event) => event.event === "instruction:cancelled"
+    );
+    assert.equal(cancellationEvents.length, 1);
+    assert.equal(cancellationEvents[0].payload.instructionId, "instruction-z");
+    assert.equal(cancellationEvents[0].payload.reason, "superseded");
+    const delayedCancellation = cancelInstruction(io, {
+      sessionId,
+      instructionId: "instruction-z"
+    });
+    assert.equal(delayedCancellation.status, "superseded");
+    assert.equal(instructionTtsService.isActive(sessionId, "instruction-a"), true);
+    assert.equal(
+      io.emitted.filter((event) => event.event === "instruction:cancelled").length,
+      1
+    );
+  } finally {
+    instructionTtsService.cleanupSession(sessionId);
+  }
+});
