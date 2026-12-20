@@ -270,7 +270,13 @@ export function useTranscript({ socket, sessionId, speaker }) {
       ))
     }
     const handleDisconnect = () => instructionPlayer.cleanupSession(sessionId)
+    const requestTranscriptHistory = () => {
+      socket.emit('transcript:resume', { sessionId, speaker }, (result) => {
+        if (!result?.ok) handleError(result)
+      })
+    }
     const listeners = [
+      ['connect', requestTranscriptHistory],
       ['transcript:update', handleTranscript],
       ['language:update', handleLanguage],
       ['translation:update', handleTranslation],
@@ -284,6 +290,7 @@ export function useTranscript({ socket, sessionId, speaker }) {
       ['disconnect', handleDisconnect]
     ]
     for (const [event, listener] of listeners) socket.on(event, listener)
+    if (socket.connected) requestTranscriptHistory()
 
     return () => {
       for (const [event, listener] of listeners) socket.off(event, listener)

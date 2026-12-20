@@ -52,9 +52,11 @@ test("transcription streams isolate sessions and speakers and retain all final f
   service.subscribeTranscripts((result) => transcripts.push(result));
   service.subscribeTranscripts((result) => finalized.push(result), { finalizedOnly: true });
 
-  const dispatcher = service.startStream("session-a", "dispatcher");
-  const citizen = service.startStream("session-a", "citizen");
-  const otherSession = service.startStream("session-b", "dispatcher");
+  const [dispatcher, citizen, otherSession] = await Promise.all([
+    service.startStream("session-a", "dispatcher"),
+    service.startStream("session-a", "citizen"),
+    service.startStream("session-b", "dispatcher")
+  ]);
   assert.notEqual(dispatcher.streamId, citizen.streamId);
   assert.notEqual(dispatcher.streamId, otherSession.streamId);
   assert.deepEqual(mockDeepgram.connections.get("session-a:dispatcher").options.languageHints, []);
@@ -143,7 +145,7 @@ test("session cleanup releases language state and duplicate subscription", async
     speaker: "citizen",
     finalizedOnly: true
   });
-  const stream = service.startStream("cleanup-session", "citizen");
+  const stream = await service.startStream("cleanup-session", "citizen");
   const callbacks = mockDeepgram.connections.get("cleanup-session:citizen").callbacks;
   callbacks.onTranscript({
     text: "Hello",
@@ -159,4 +161,109 @@ test("session cleanup releases language state and duplicate subscription", async
   assert.equal(result.length, 1);
   assert.equal(service.getSessionState("cleanup-session").speakers.citizen.provisionalCommunicationLanguage, null);
   assert.notEqual(stream.streamId, "");
+  assert.deepEqual(service.getTranscriptHistory("cleanup-session"), []);
+});
+
+test("reconnecting waits for the closing stream and retains bounded transcript history", async () => {
+  const mockDeepgram = createMockDeepgram();
+  let releaseClose;
+  const originalClose = mockDeepgram.closeTranscriptionConnection;
+  mockDeepgram.closeTranscriptionConnection = (sessionId, speaker) => {
+    const connection = mockDeepgram.connections.get(`${sessionId}:${speaker}`);
+    if (!connection) {
+      return false;
+    }
+    releaseClose = () => {
+      connection.callbacks.onClose({
+        sessionId,
+        speaker,
+        unexpected: false,
+        code: 1000
+      });
+      mockDeepgram.connections.delete(`${sessionId}:${speaker}`);
+    };
+    return true;
+  };
+  const service = createTranscriptionService({
+    deepgramService: mockDeepgram,
+    languageService: createLanguageService(),
+    maxTranscriptHistory: 2
+  });
+
+  const firstStream = await service.startStream("reconnect-session", "citizen");
+  const callbacks = mockDeepgram.connections.get("reconnect-session:citizen").callbacks;
+  callbacks.onTranscript({
+    text: "First report",
+    language: "en",
+    isFinal: true,
+    speechFinal: true,
+    start: 0,
+    duration: 1
+  });
+  callbacks.onTranscript({
+    text: "Second report",
+    language: "en",
+    isFinal: true,
+    speechFinal: true,
+    start: 2,
+    duration: 1
+  });
+  callbacks.onTranscript({
+    text: "Third report",
+    language: "en",
+    isFinal: true,
+    speechFinal: true,
+    start: 4,
+    duration: 1
+  });
+  const history = service.getTranscriptHistory("reconnect-session");
+  assert.equal(history.length, 2);
+  assert.deepEqual(history.map((item) => item.text), ["Second report", "Third report"]);
+
+  const closePromise = service.endStream(
+    "reconnect-session",
+    "citizen",
+    firstStream.streamId
+  );
+  let replacementResolved = false;
+  const replacementPromise = service.startStream("reconnect-session", "citizen")
+    .then((result) => {
+      replacementResolved = true;
+      return result;
+    });
+  await Promise.resolve();
+  assert.equal(replacementResolved, false);
+  assert.equal(mockDeepgram.connections.size, 1);
+  releaseClose();
+  await closePromise;
+  const replacementStream = await replacementPromise;
+  assert.notEqual(replacementStream.streamId, firstStream.streamId);
+  assert.equal(mockDeepgram.connections.size, 1);
+  assert.deepEqual(
+    service.getTranscriptHistory("reconnect-session").map((item) => item.text),
+    ["Second report", "Third report"]
+  );
+  mockDeepgram.closeTranscriptionConnection = originalClose;
+  await service.cleanupSession("reconnect-session");
+});
+
+test("stale stream cleanup cannot close a replacement stream", async () => {
+  const mockDeepgram = createMockDeepgram();
+  const service = createTranscriptionService({
+    deepgramService: mockDeepgram,
+    languageService: createLanguageService()
+  });
+  const oldStream = await service.startStream("stream-id-session", "dispatcher");
+  await service.endStream("stream-id-session", "dispatcher", oldStream.streamId);
+  const newStream = await service.startStream("stream-id-session", "dispatcher");
+
+  const staleResult = await service.endStream(
+    "stream-id-session",
+    "dispatcher",
+    oldStream.streamId
+  );
+  assert.equal(staleResult.staleStream, true);
+  assert.equal(service.getSessionState("stream-id-session").sessionId, "stream-id-session");
+  assert.equal(mockDeepgram.connections.has("stream-id-session:dispatcher"), true);
+  await service.endStream("stream-id-session", "dispatcher", newStream.streamId);
 });

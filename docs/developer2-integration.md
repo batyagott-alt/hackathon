@@ -137,6 +137,71 @@ on `Developer2Preview.jsx`.
 - `server/socket/transcriptSocket.js` validates participant context, routes
   existing transcript/translation events, and enforces instruction state.
 
+## Reconnection and session lifecycle
+
+Register each authenticated Socket.IO connection with its existing session and
+participant identity:
+
+```js
+const {
+  registerTranscriptSocket,
+  endTranscriptionSession
+} = require("./socket/transcriptSocket");
+
+const unregister = registerTranscriptSocket(io, socket, {
+  reconnectionGracePeriodMs: 30_000
+});
+```
+
+`reconnectionGracePeriodMs` is optional (default `30_000`) and can also be set
+for the server process with `LIVEAID_RECONNECTION_GRACE_PERIOD_MS`. A temporary
+disconnect closes only that socket's stream and retains the participant role
+and session state for the grace period. Reconnection must use the same
+authenticated `sessionId`, speaker, and `participantId`; it cancels the pending
+grace timer. A different participant cannot take over a disconnected role
+during that period.
+
+After reconnecting, send the existing `audio:start` event again. Its new stream
+starts with sequence `0` and receives a new `streamId`. If the old stream is
+still closing, the service waits for its close before opening the replacement.
+Closing an old socket's stream is scoped to its original `streamId`, so delayed
+cleanup cannot close the replacement.
+
+The server retains up to 200 finalized transcript records per session in
+memory only. `useTranscript` registers its `transcript:update` listener and
+then requests recovery with `transcript:resume` on each socket connection,
+passing its authenticated `sessionId` and speaker. The server verifies both
+values and returns the history using the existing `transcript:update` event.
+Direct Socket.IO integrations should make the same request after registering
+their listener:
+
+```js
+socket.emit("transcript:resume", { sessionId, speaker }, (result) => {
+  if (!result?.ok) handleResumeError(result);
+});
+```
+
+`useTranscript` upserts by `(sessionId, transcriptId)`, so replayed records do
+not create duplicate transcript entries. History is session-scoped, bounded,
+and removed when the session ends; it is not written to disk.
+
+Temporary participant disconnect is not permanent session termination. When
+all participants disconnect, the configured grace period begins. If nobody
+reconnects before it expires, the server ends the session. A session owner can
+also explicitly and permanently end it:
+
+```js
+await endTranscriptionSession(sessionId);
+```
+
+`endTranscriptionSession(sessionId)` is idempotent and cleans up Deepgram
+streams, language state, transcript history, translations, TTS, instructions,
+pending TTS timers, participant state, and the reconnection timer. It
+disconnects session sockets and rejects late reconnects. A bounded in-memory
+tombstone cache prevents recently ended sessions from being reopened. Call
+this function only for permanent termination; use socket disconnect for
+temporary participant loss.
+
 ## Developer 3 transcript subscription
 
 Developer 3 should subscribe to final transcript events using the existing

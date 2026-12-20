@@ -10,8 +10,14 @@ const PCM_CHUNK_BYTES = 3200;
 const MAX_PENDING_TTS = 64;
 const PENDING_TTS_TTL_MS = 5 * 60 * 1000;
 const MAX_ROUTE_RECORDS_PER_SESSION = 200;
+const DEFAULT_RECONNECTION_GRACE_PERIOD_MS = 30_000;
+const MAX_ENDED_SESSION_TOMBSTONES = 1000;
 
 const sessionParticipants = new Map();
+const sessionGraceTimers = new Map();
+const sessionIoById = new Map();
+const endedSessions = new Map();
+const sessionTerminations = new Map();
 const registeredSockets = new WeakSet();
 const ioPipelines = new WeakSet();
 const routeHistoryBySession = new Map();
@@ -83,6 +89,11 @@ function getSessionMembers(sessionId, create = false) {
 }
 
 function registerParticipant(io, socket, context) {
+  const graceTimer = sessionGraceTimers.get(context.sessionId);
+  if (graceTimer) {
+    clearTimeout(graceTimer);
+    sessionGraceTimers.delete(context.sessionId);
+  }
   const members = getSessionMembers(context.sessionId, true);
   let role = members.get(context.speaker);
   if (role && role.participantId !== context.participantId) {
@@ -94,6 +105,7 @@ function registerParticipant(io, socket, context) {
   }
   role.socketIds.add(socket.id);
   socket.join(sessionRoom(context.sessionId));
+  sessionIoById.set(context.sessionId, io);
 }
 
 function getRoleSocketIds(sessionId, speaker, expectedParticipantId) {
@@ -159,7 +171,107 @@ function clearSessionState(sessionId) {
   instructionTtsService.cleanupSession(sessionId);
 }
 
+function hasConnectedParticipants(members) {
+  if (!members) {
+    return false;
+  }
+  for (const role of members.values()) {
+    if (role.socketIds.size > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isSessionEnded(sessionId) {
+  return endedSessions.has(sessionId);
+}
+
+function rememberEndedSession(sessionId) {
+  endedSessions.delete(sessionId);
+  endedSessions.set(sessionId, Date.now());
+  while (endedSessions.size > MAX_ENDED_SESSION_TOMBSTONES) {
+    endedSessions.delete(endedSessions.keys().next().value);
+  }
+}
+
+function getReconnectionGracePeriod(options = {}) {
+  const configured = options.reconnectionGracePeriodMs === undefined
+    ? Number(process.env.LIVEAID_RECONNECTION_GRACE_PERIOD_MS
+      || DEFAULT_RECONNECTION_GRACE_PERIOD_MS)
+    : options.reconnectionGracePeriodMs;
+  if (!Number.isSafeInteger(configured) || configured < 0) {
+    throw new TypeError("reconnectionGracePeriodMs must be a non-negative integer.");
+  }
+  return configured;
+}
+
+function endTranscriptionSession(sessionId) {
+  if (typeof sessionId !== "string" || sessionId.trim() === "") {
+    return Promise.reject(new TypeError("sessionId must be a non-empty string."));
+  }
+  const existingTermination = sessionTerminations.get(sessionId);
+  if (existingTermination) {
+    return existingTermination;
+  }
+  if (isSessionEnded(sessionId)) {
+    return Promise.resolve({ sessionId, alreadyEnded: true });
+  }
+
+  rememberEndedSession(sessionId);
+  const graceTimer = sessionGraceTimers.get(sessionId);
+  if (graceTimer) {
+    clearTimeout(graceTimer);
+    sessionGraceTimers.delete(sessionId);
+  }
+  const io = sessionIoById.get(sessionId);
+  if (io && typeof io.in === "function") {
+    try {
+      io.in(sessionRoom(sessionId)).disconnectSockets(true);
+    } catch (error) {
+      console.error("Could not disconnect all session participants:", error.message);
+    }
+  }
+  sessionParticipants.delete(sessionId);
+  clearSessionState(sessionId);
+
+  const termination = Promise.resolve()
+    .then(() => transcriptionService.cleanupSession(sessionId))
+    .then((streams) => ({ sessionId, alreadyEnded: false, streams }))
+    .finally(() => {
+      sessionIoById.delete(sessionId);
+      sessionTerminations.delete(sessionId);
+    });
+  sessionTerminations.set(sessionId, termination);
+  return termination;
+}
+
+function scheduleSessionTermination(sessionId, gracePeriodMs) {
+  const existing = sessionGraceTimers.get(sessionId);
+  if (existing) {
+    clearTimeout(existing);
+  }
+  const timer = setTimeout(() => {
+    if (sessionGraceTimers.get(sessionId) !== timer) {
+      return;
+    }
+    sessionGraceTimers.delete(sessionId);
+    if (!hasConnectedParticipants(getSessionMembers(sessionId))) {
+      void endTranscriptionSession(sessionId).catch((error) => {
+        console.error("Transcription session cleanup failed:", error.message);
+      });
+    }
+  }, gracePeriodMs);
+  if (typeof timer.unref === "function") {
+    timer.unref();
+  }
+  sessionGraceTimers.set(sessionId, timer);
+}
+
 function publishInstruction(io, instruction) {
+  if (instruction && isSessionEnded(instruction.sessionId)) {
+    throw new Error("The transcription session has ended.");
+  }
   const registered = instructionTtsService.registerInstruction(instruction);
   if (registered.replacedInstructionId) {
     io.to(sessionRoom(registered.sessionId)).emit("instruction:cancelled", {
@@ -179,6 +291,9 @@ function cancelInstruction(io, payload) {
     || typeof payload.instructionId !== "string"
   ) {
     throw new TypeError("sessionId and instructionId are required to cancel an instruction.");
+  }
+  if (isSessionEnded(payload.sessionId)) {
+    return { sessionId: payload.sessionId, instructionId: payload.instructionId, alreadyCancelled: true };
   }
   const result = instructionTtsService.cancelInstruction(
     payload.sessionId,
@@ -226,7 +341,12 @@ function publishTranslationFailure(io, sessionId, request, error) {
 }
 
 function processTranslation(io, transcript) {
-  if (!transcript || transcript.isFinal !== true || !transcript.transcriptId) {
+  if (
+    !transcript
+    || isSessionEnded(transcript.sessionId)
+    || transcript.isFinal !== true
+    || !transcript.transcriptId
+  ) {
     return;
   }
   instructionTtsService.recordTranscript(transcript);
@@ -346,7 +466,7 @@ function ensureTranslationPipeline(io) {
   transcriptionService.on("routing:update", (update) => processTranslation(io, update));
 }
 
-function registerTranscriptSocket(io, socket) {
+function registerTranscriptSocket(io, socket, options = {}) {
   if (registeredSockets.has(socket)) {
     return () => {};
   }
@@ -360,8 +480,16 @@ function registerTranscriptSocket(io, socket) {
     });
     return () => {};
   }
+  if (isSessionEnded(context.sessionId)) {
+    socket.emit("transcript:error", {
+      code: "SESSION_ENDED",
+      message: "This transcription session has ended."
+    });
+    return () => {};
+  }
 
   try {
+    getReconnectionGracePeriod(options);
     registerParticipant(io, socket, context);
   } catch (error) {
     socket.emit("transcript:error", {
@@ -416,7 +544,11 @@ function registerTranscriptSocket(io, socket) {
     emitError(socket, "transcript:error", error, "INVALID_AUDIO", message);
     if (stream && !stream.closing) {
       stream.closing = true;
-      void transcriptionService.endStream(context.sessionId, context.speaker).catch((closeError) => {
+      void transcriptionService.endStream(
+        context.sessionId,
+        context.speaker,
+        stream.streamId
+      ).catch((closeError) => {
         emitError(
           socket,
           "transcript:error",
@@ -429,6 +561,10 @@ function registerTranscriptSocket(io, socket) {
   }
 
   socket.on("language:profile", (payload, callback) => {
+    if (isSessionEnded(context.sessionId)) {
+      acknowledge(callback, { ok: false, code: "SESSION_ENDED" });
+      return;
+    }
     if (context.speaker !== "dispatcher") {
       acknowledge(callback, { ok: false, message: "Only the dispatcher can set this profile." });
       return;
@@ -447,6 +583,10 @@ function registerTranscriptSocket(io, socket) {
   });
 
   socket.on("language:override", (payload, callback) => {
+    if (isSessionEnded(context.sessionId)) {
+      acknowledge(callback, { ok: false, code: "SESSION_ENDED" });
+      return;
+    }
     if (
       context.speaker !== "dispatcher"
       || !payload
@@ -473,7 +613,29 @@ function registerTranscriptSocket(io, socket) {
     }
   });
 
-  socket.on("audio:start", (payload, callback) => {
+  socket.on("transcript:resume", (payload, callback) => {
+    if (
+      isSessionEnded(context.sessionId)
+      || !payload
+      || payload.sessionId !== context.sessionId
+      || payload.speaker !== context.speaker
+    ) {
+      acknowledge(callback, {
+        ok: false,
+        code: isSessionEnded(context.sessionId) ? "SESSION_ENDED" : "SESSION_MEMBERSHIP",
+        message: "The transcript history request does not match this authenticated session."
+      });
+      return;
+    }
+    const history = transcriptionService.getTranscriptHistory(context.sessionId);
+    for (const transcript of history) {
+      socket.emit("transcript:update", transcript);
+    }
+    acknowledge(callback, { ok: true, count: history.length });
+  });
+
+  let streamStarting = false;
+  socket.on("audio:start", async (payload, callback) => {
     if (
       !payload
       || payload.sessionId !== context.sessionId
@@ -486,13 +648,30 @@ function registerTranscriptSocket(io, socket) {
       });
       return;
     }
-    if (stream) {
-      acknowledge(callback, { ok: false, message: "This socket already has an active stream." });
+    if (stream || streamStarting || isSessionEnded(context.sessionId)) {
+      acknowledge(callback, {
+        ok: false,
+        code: isSessionEnded(context.sessionId) ? "SESSION_ENDED" : "STREAM_ALREADY_ACTIVE",
+        message: isSessionEnded(context.sessionId)
+          ? "This transcription session has ended."
+          : "This socket already has an active stream."
+      });
       return;
     }
+    streamStarting = true;
     try {
+      const started = await transcriptionService.startStream(context.sessionId, context.speaker);
+      if (disconnected || isSessionEnded(context.sessionId)) {
+        await transcriptionService.endStream(context.sessionId, context.speaker, started.streamId);
+        acknowledge(callback, {
+          ok: false,
+          code: "SESSION_ENDED",
+          message: "The session ended before the stream could start."
+        });
+        return;
+      }
       stream = {
-        ...transcriptionService.startStream(context.sessionId, context.speaker),
+        ...started,
         nextSequence: 0,
         closing: false
       };
@@ -506,6 +685,8 @@ function registerTranscriptSocket(io, socket) {
     } catch (error) {
       stream = null;
       acknowledge(callback, { ok: false, code: "TRANSCRIPTION_START_FAILED", message: error.message });
+    } finally {
+      streamStarting = false;
     }
   });
 
@@ -567,7 +748,11 @@ function registerTranscriptSocket(io, socket) {
     const endingStream = stream;
     endingStream.closing = true;
     try {
-      const result = await transcriptionService.endStream(context.sessionId, context.speaker);
+      const result = await transcriptionService.endStream(
+        context.sessionId,
+        context.speaker,
+        endingStream.streamId
+      );
       if (stream === endingStream) {
         stream = null;
       }
@@ -643,6 +828,10 @@ function registerTranscriptSocket(io, socket) {
         semanticSentenceComplete: true,
         targetCertain: request.targetCertain
       });
+      if (isSessionEnded(context.sessionId)) {
+        acknowledge(callback, { ok: false, code: "SESSION_ENDED" });
+        return;
+      }
       if (audioResult.status === "duplicate") {
         acknowledge(callback, { ok: true, duplicate: true });
         return;
@@ -850,23 +1039,27 @@ function registerTranscriptSocket(io, socket) {
     const role = members && members.get(context.speaker);
     if (role && role.participantId === context.participantId) {
       role.socketIds.delete(socket.id);
-      if (role.socketIds.size === 0) {
-        members.delete(context.speaker);
-      }
     }
     const activeStream = stream;
     stream = null;
-    if (members && members.size === 0) {
-      sessionParticipants.delete(context.sessionId);
-      clearSessionState(context.sessionId);
-      void transcriptionService.cleanupSession(context.sessionId).catch((error) => {
-        console.error("Transcription session cleanup failed:", error.message);
-      });
-    } else if (activeStream) {
+    if (activeStream) {
       activeStream.closing = true;
-      void transcriptionService.endStream(context.sessionId, context.speaker).catch((error) => {
+      void transcriptionService.endStream(
+        context.sessionId,
+        context.speaker,
+        activeStream.streamId
+      ).catch((error) => {
         console.error("Transcription stream cleanup failed:", error.message);
       });
+    }
+    if (
+      !isSessionEnded(context.sessionId)
+      && !hasConnectedParticipants(getSessionMembers(context.sessionId))
+    ) {
+      scheduleSessionTermination(
+        context.sessionId,
+        getReconnectionGracePeriod(options)
+      );
     }
   });
 
@@ -881,5 +1074,6 @@ function registerTranscriptSocket(io, socket) {
 module.exports = {
   registerTranscriptSocket,
   publishInstruction,
-  cancelInstruction
+  cancelInstruction,
+  endTranscriptionSession
 };

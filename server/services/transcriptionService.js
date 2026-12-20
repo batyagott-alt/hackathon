@@ -6,6 +6,7 @@ const deepgramService = require("./deepgramService");
 const { createLanguageService } = require("./languageService");
 
 const SPEAKERS = new Set(["dispatcher", "citizen"]);
+const DEFAULT_MAX_TRANSCRIPT_HISTORY = 200;
 
 function assertIdentity(sessionId, speaker) {
   if (typeof sessionId !== "string" || sessionId.trim() === "") {
@@ -29,7 +30,17 @@ function createTranscriptionService(options = {}) {
   const languageService = options.languageService || createLanguageService();
   const events = new EventEmitter();
   const streams = new Map();
+  const streamStarts = new Map();
+  const sessionCleanups = new Map();
+  const cleaningSessions = new Set();
+  const transcriptHistoryBySession = new Map();
   const transcriptSubscribers = new Set();
+  const maxTranscriptHistory = options.maxTranscriptHistory === undefined
+    ? DEFAULT_MAX_TRANSCRIPT_HISTORY
+    : options.maxTranscriptHistory;
+  if (!Number.isInteger(maxTranscriptHistory) || maxTranscriptHistory < 1) {
+    throw new TypeError("maxTranscriptHistory must be a positive integer.");
+  }
   const languageHintsEnabled = options.languageHintsEnabled === undefined
     ? process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED === "true"
     : options.languageHintsEnabled === true;
@@ -42,7 +53,32 @@ function createTranscriptionService(options = {}) {
     });
   }
 
+  function getSessionTranscriptHistory(sessionId, create = false) {
+    let history = transcriptHistoryBySession.get(sessionId);
+    if (!history && create) {
+      history = new Map();
+      transcriptHistoryBySession.set(sessionId, history);
+    }
+    return history;
+  }
+
+  function rememberFinalTranscript(payload) {
+    if (
+      payload.isFinal !== true
+      || typeof payload.transcriptId !== "string"
+      || payload.transcriptId.trim() === ""
+    ) {
+      return;
+    }
+    const history = getSessionTranscriptHistory(payload.sessionId, true);
+    history.set(payload.transcriptId, payload);
+    while (history.size > maxTranscriptHistory) {
+      history.delete(history.keys().next().value);
+    }
+  }
+
   function publishTranscript(payload) {
+    rememberFinalTranscript(payload);
     events.emit("transcript", payload);
     for (const subscription of transcriptSubscribers) {
       if (
@@ -52,13 +88,21 @@ function createTranscriptionService(options = {}) {
       ) {
         continue;
       }
-
       try {
         subscription.listener(payload);
       } catch (error) {
         reportSubscriberError(error, payload);
       }
     }
+  }
+
+  function publishRoutingUpdate(update) {
+    const history = getSessionTranscriptHistory(update.sessionId);
+    const previous = history && history.get(update.transcriptId);
+    if (previous) {
+      history.set(update.transcriptId, { ...previous, ...update });
+    }
+    events.emit("routing:update", update);
   }
 
   function subscribeTranscripts(listener, filters = {}) {
@@ -93,34 +137,52 @@ function createTranscriptionService(options = {}) {
     return streams.get(streamKey(sessionId, speaker));
   }
 
-  function startStream(sessionId, speaker) {
+  async function startStream(sessionId, speaker) {
     assertIdentity(sessionId, speaker);
+    if (cleaningSessions.has(sessionId)) {
+      throw new Error("The transcription session is being cleaned up.");
+    }
     const key = streamKey(sessionId, speaker);
-    if (streams.has(key)) {
-      throw new Error("A transcription stream already exists for this session and speaker.");
+    if (streamStarts.has(key)) {
+      throw new Error("A transcription stream start is already in progress for this session and speaker.");
     }
 
-    const stream = {
-      id: crypto.randomUUID(),
-      key,
-      sessionId,
-      speaker,
-      closing: false,
-      closed: false,
-      closePromise: null,
-      resolveClose: null
-    };
-    stream.closePromise = new Promise((resolve) => {
-      stream.resolveClose = resolve;
-    });
-    streams.set(key, stream);
+    const startPromise = (async () => {
+      const previousStream = streams.get(key);
+      if (previousStream) {
+        if (!previousStream.closing && !previousStream.closed) {
+          throw new Error("A transcription stream already exists for this session and speaker.");
+        }
+        await previousStream.closePromise;
+      }
+      if (cleaningSessions.has(sessionId)) {
+        throw new Error("The transcription session is being cleaned up.");
+      }
+      if (streams.has(key)) {
+        throw new Error("A transcription stream is still active for this session and speaker.");
+      }
 
-    const languageHints = languageHintsEnabled && speaker === "dispatcher"
-      ? languageService.getDeepgramLanguageHints(sessionId, speaker)
-      : [];
+      const stream = {
+        id: crypto.randomUUID(),
+        key,
+        sessionId,
+        speaker,
+        closing: false,
+        closed: false,
+        closePromise: null,
+        resolveClose: null
+      };
+      stream.closePromise = new Promise((resolve) => {
+        stream.resolveClose = resolve;
+      });
+      streams.set(key, stream);
 
-    try {
-      provider.createTranscriptionConnection(sessionId, speaker, {
+      const languageHints = languageHintsEnabled && speaker === "dispatcher"
+        ? languageService.getDeepgramLanguageHints(sessionId, speaker)
+        : [];
+
+      try {
+        provider.createTranscriptionConnection(sessionId, speaker, {
         onTranscript(result) {
           if (stream.closed) {
             return;
@@ -159,7 +221,7 @@ function createTranscriptionService(options = {}) {
 
           publishTranscript(transcript);
           for (const routingUpdate of languageResult.routingUpdates) {
-            events.emit("routing:update", {
+            publishRoutingUpdate({
               ...routingUpdate,
               semanticSentenceComplete: null,
               streamId: stream.id
@@ -213,24 +275,33 @@ function createTranscriptionService(options = {}) {
             streamId: stream.id
           });
         }
-      }, { languageHints });
-    } catch (error) {
-      stream.closed = true;
-      streams.delete(key);
-      stream.resolveClose({ unexpected: true, error, streamId: stream.id });
-      throw error;
-    }
+        }, { languageHints });
+      } catch (error) {
+        stream.closed = true;
+        streams.delete(key);
+        stream.resolveClose({ unexpected: true, error, streamId: stream.id });
+        throw error;
+      }
 
-    events.emit("stream:started", {
-      sessionId,
-      speaker,
-      streamId: stream.id
-    });
-    return {
-      sessionId,
-      speaker,
-      streamId: stream.id
-    };
+      events.emit("stream:started", {
+        sessionId,
+        speaker,
+        streamId: stream.id
+      });
+      return {
+        sessionId,
+        speaker,
+        streamId: stream.id
+      };
+    })();
+    streamStarts.set(key, startPromise);
+    try {
+      return await startPromise;
+    } finally {
+      if (streamStarts.get(key) === startPromise) {
+        streamStarts.delete(key);
+      }
+    }
   }
 
   function sendAudio(sessionId, speaker, audio) {
@@ -241,10 +312,19 @@ function createTranscriptionService(options = {}) {
     provider.sendAudioChunk(sessionId, speaker, audio);
   }
 
-  function endStream(sessionId, speaker) {
+  function endStream(sessionId, speaker, expectedStreamId) {
     const stream = getStream(sessionId, speaker);
     if (!stream) {
       return Promise.resolve({ sessionId, speaker, alreadyClosed: true });
+    }
+    if (expectedStreamId && stream.id !== expectedStreamId) {
+      return Promise.resolve({
+        sessionId,
+        speaker,
+        streamId: expectedStreamId,
+        alreadyClosed: true,
+        staleStream: true
+      });
     }
     if (!stream.closing) {
       stream.closing = true;
@@ -253,27 +333,41 @@ function createTranscriptionService(options = {}) {
     return stream.closePromise;
   }
 
-  async function cleanupSession(sessionId) {
+  function cleanupSession(sessionId) {
     if (typeof sessionId !== "string" || sessionId.trim() === "") {
       throw new TypeError("sessionId must be a non-empty string.");
     }
-    const closing = [];
-    for (const speaker of SPEAKERS) {
-      const stream = getStream(sessionId, speaker);
-      if (stream) {
-        closing.push(endStream(sessionId, speaker));
-      }
+    if (sessionCleanups.has(sessionId)) {
+      return sessionCleanups.get(sessionId);
     }
-    const results = await Promise.all(closing);
-    languageService.cleanupSession(sessionId);
-    events.emit("session:cleaned", { sessionId });
-    return results;
+    cleaningSessions.add(sessionId);
+    const cleanup = (async () => {
+      try {
+        const closing = [];
+        for (const speaker of SPEAKERS) {
+          const stream = getStream(sessionId, speaker);
+          if (stream) {
+            closing.push(endStream(sessionId, speaker, stream.id));
+          }
+        }
+        const results = await Promise.all(closing);
+        languageService.cleanupSession(sessionId);
+        transcriptHistoryBySession.delete(sessionId);
+        events.emit("session:cleaned", { sessionId });
+        return results;
+      } finally {
+        cleaningSessions.delete(sessionId);
+        sessionCleanups.delete(sessionId);
+      }
+    })();
+    sessionCleanups.set(sessionId, cleanup);
+    return cleanup;
   }
 
   function closeAll() {
     const closing = [];
     for (const stream of streams.values()) {
-      closing.push(endStream(stream.sessionId, stream.speaker));
+      closing.push(endStream(stream.sessionId, stream.speaker, stream.id));
     }
     return Promise.all(closing);
   }
@@ -281,7 +375,7 @@ function createTranscriptionService(options = {}) {
   function setDispatcherProfile(sessionId, profile) {
     const result = languageService.setDispatcherProfile(sessionId, profile);
     for (const update of result.routingUpdates) {
-      events.emit("routing:update", {
+      publishRoutingUpdate({
         ...update,
         semanticSentenceComplete: null
       });
@@ -292,7 +386,7 @@ function createTranscriptionService(options = {}) {
   function overrideLanguage(sessionId, speaker, language) {
     const result = languageService.overrideLanguage(sessionId, speaker, language);
     for (const update of result.routingUpdates) {
-      events.emit("routing:update", {
+      publishRoutingUpdate({
         ...update,
         semanticSentenceComplete: null
       });
@@ -302,6 +396,18 @@ function createTranscriptionService(options = {}) {
 
   function getSessionState(sessionId) {
     return languageService.getSessionState(sessionId);
+  }
+
+  function getTranscriptHistory(sessionId, filters = {}) {
+    if (typeof sessionId !== "string" || sessionId.trim() === "") {
+      throw new TypeError("sessionId must be a non-empty string.");
+    }
+    if (filters.speaker !== undefined && !SPEAKERS.has(filters.speaker)) {
+      throw new TypeError('speaker must be "dispatcher" or "citizen".');
+    }
+    return [...(getSessionTranscriptHistory(sessionId)?.values() || [])]
+      .filter((transcript) => !filters.speaker || transcript.speaker === filters.speaker)
+      .map((transcript) => ({ ...transcript }));
   }
 
   function on(eventName, listener) {
@@ -318,6 +424,7 @@ function createTranscriptionService(options = {}) {
     setDispatcherProfile,
     overrideLanguage,
     getSessionState,
+    getTranscriptHistory,
     subscribeTranscripts,
     on
   };
