@@ -1,21 +1,7 @@
-import { useEffect, useState } from "react";
+import CitizenPage from "./pages/CitizenPage.jsx";
 
 function App() {
-  const [status, setStatus] = useState("Connecting...");
-
-  useEffect(() => {
-    fetch("http://localhost:3000/api/health")
-      .then(res => res.json())
-      .then(data => setStatus(data.status))
-      .catch(() => setStatus("Connection failed"));
-  }, []);
-
-  return (
-    <div>
-      <h1>Hackathon Project</h1>
-      <p>Server status: {status}</p>
-    </div>
-  );
+  return <CitizenPage />;
 }
 
 export default App;
