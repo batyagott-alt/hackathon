@@ -74,7 +74,11 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
             media={content}
             altText={content.text}
           />
-          {mode === "automatic" ? (
+          {content.requiresDispatcherApproval ? (
+            <p className="call-visual-panel__status">
+              Dispatcher approval is required before this visual can be shown.
+            </p>
+          ) : mode === "automatic" ? (
             <p className="call-visual-panel__status">Automatic demo mode is active.</p>
           ) : isApproved ? (
             <p className="call-visual-panel__status">Visual approved and being delivered.</p>
@@ -82,7 +86,8 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
             <p className="call-visual-panel__status">Review and approve this visual to show it to the citizen.</p>
           )}
           <div className="call-visual-panel__actions">
-            {mode === "controlled" && !isApproved && (
+            {(mode === "controlled" || content.requiresDispatcherApproval) &&
+              !isApproved && (
               <button
                 className="primary-button"
                 onClick={approve}
@@ -90,7 +95,7 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
               >
                 {pendingAction === "approve" ? "Approving..." : "Approve visual"}
               </button>
-            )}
+              )}
             <button
               className="button button-quiet"
               onClick={cancel}

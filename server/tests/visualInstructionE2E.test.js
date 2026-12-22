@@ -226,6 +226,8 @@ test("end-to-end visual instruction flow uses mocked AI and real Socket.IO clien
         mediaId,
         mediaUrl: `/media/animations/${mediaId}.svg`,
         mediaType: "animation",
+        requiresDispatcherApproval: false,
+        medicalReviewStatus: "not_medical_instruction",
         similarityScore: 0.94
       };
     },

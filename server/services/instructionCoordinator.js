@@ -7,6 +7,7 @@ function createInstructionCoordinator({
   getRoomStatus,
   emitToRole,
   allowAutomaticMode = false,
+  allowUnreviewedMedicalPrototypes = false,
   onMatchingError = (error) => console.error("Visual instruction matching failed:", error),
   onInstructionResult = () => {},
   onInstructionResultError = (error) => console.error("Instruction publication failed:", error)
@@ -141,6 +142,10 @@ function createInstructionCoordinator({
         typeof match.mediaUrl === "string" &&
         match.mediaUrl.trim() !== "" &&
         ["animation", "video"].includes(match.mediaType) &&
+        typeof match.requiresDispatcherApproval === "boolean" &&
+        ["unreviewed_prototype", "not_medical_instruction"].includes(
+          match.medicalReviewStatus
+        ) &&
         (match.similarityScore === null ||
           (typeof match.similarityScore === "number" &&
             Number.isFinite(match.similarityScore)))
@@ -153,7 +158,10 @@ function createInstructionCoordinator({
       return;
     }
 
-    if (session.mode === "automatic") {
+    if (
+      session.mode === "automatic" &&
+      !candidate.requiresDispatcherApproval
+    ) {
       session.matchStatus = "displayed";
       await notify(sessionId, "dispatcher", "visual:proposal", candidate);
       await notify(sessionId, "citizen", "visual:display", candidate);
@@ -317,7 +325,31 @@ function createInstructionCoordinator({
       return { ...result, visualStatus: "unavailable" };
     }
 
-    session.candidate = { ...match, text: result.text };
+    if (
+      match.medicalReviewStatus === "unreviewed_prototype" &&
+      (match.requiresDispatcherApproval !== true ||
+        !allowUnreviewedMedicalPrototypes ||
+        session.mode === "automatic")
+    ) {
+      session.matchStatus = "no-match";
+      await notify(sessionId, "dispatcher", "visual:no-match", {
+        sessionId,
+        instructionId,
+        reason: "medical-prototype-not-allowed"
+      });
+      return { ...result, visualStatus: "blocked" };
+    }
+
+    session.candidate = {
+      ...match,
+      ...(match.medicalReviewStatus === "unreviewed_prototype"
+        ? {
+            medicalReviewWarning:
+              "Unreviewed prototype medical visual. Not clinically validated; for demonstration only. Follow dispatcher instructions, not this animation alone."
+          }
+        : {}),
+      text: result.text
+    };
     await publishCandidate(sessionId, session);
     return { ...result, visualStatus: session.matchStatus };
   }
@@ -338,6 +370,15 @@ function createInstructionCoordinator({
     }
 
     const session = getSession(sessionId);
+    if (
+      mode === "automatic" &&
+      session.candidate?.medicalReviewStatus === "unreviewed_prototype"
+    ) {
+      throw Object.assign(
+        new Error("Unreviewed medical prototypes require controlled mode."),
+        { code: "MEDICAL_PROTOTYPE_REQUIRES_CONTROLLED_MODE" }
+      );
+    }
     if (session.mode === mode) {
       return { sessionId, mode };
     }
@@ -369,7 +410,8 @@ function createInstructionCoordinator({
     assertSessionCanBeControlled(sessionId);
     const session = getSession(sessionId);
     if (
-      session.mode !== "controlled" ||
+      (session.mode !== "controlled" &&
+        session.candidate?.requiresDispatcherApproval !== true) ||
       session.activeInstructionId !== instructionId ||
       session.matchStatus !== "pending" ||
       !session.candidate

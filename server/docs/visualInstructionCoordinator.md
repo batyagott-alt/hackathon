@@ -37,9 +37,22 @@ to any other value outside demo deployments. Only a connected, authenticated
 Controlled mode sends `visual:proposal` to the dispatcher and sends
 `visual:display` to the citizen only after approval. Automatic mode sends the
 same `visual:proposal` to the dispatcher for preview/cancellation and sends
-`visual:display` to the citizen without requiring approval. Both payloads
-preserve the media match fields and include the recognized `text`. A new
-instruction clears the previous visualization.
+`visual:display` to the citizen without requiring approval only for catalog
+items with `requiresDispatcherApproval: false`. Items marked as requiring
+approval stay pending until the dispatcher approves them, including in
+automatic mode. Both payloads preserve the media match fields and include the
+recognized `text`. A new instruction clears the previous visualization.
+
+The server validates each match's `medicalReviewStatus` and
+`requiresDispatcherApproval` before publishing it. Unreviewed medical
+prototypes are blocked by default. A designated prototype deployment may set
+`VISUAL_PROTOTYPE_DEMO_MODE=true`; this permits them only in controlled mode,
+where a dispatcher must approve them. The dispatcher proposal and citizen
+display include a prominent warning that the visual is unreviewed, not
+clinically validated, and for demonstration only. Unreviewed medical visuals
+are never displayed in automatic mode. The standalone `/api/visual-matching`
+route has no dispatcher approval step, so it only returns non-medical items
+that do not require dispatcher approval.
 
 The dispatcher also receives `visual:no-match` or `visual:unavailable` with
 `{ "sessionId": "...", "instructionId": "..." }` when the current instruction

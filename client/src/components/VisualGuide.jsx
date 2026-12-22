@@ -28,32 +28,44 @@ function VisualGuide({ media, altText }) {
     typeof altText === "string" && altText.trim()
       ? altText.trim()
       : "Visual assistance";
+  const medicalReviewWarning =
+    media.medicalReviewWarning ||
+    (media.medicalReviewStatus === "unreviewed_prototype"
+      ? "Unreviewed prototype medical visual. Not clinically validated; for demonstration only. Follow dispatcher instructions, not this animation alone."
+      : null);
 
   return (
-    <div className="visual-guide__canvas">
-      {mediaFailed ? (
-        <p className="visual-guide__media-error" role="alert">
-          The visual is currently unavailable.
+    <>
+      {medicalReviewWarning && (
+        <p className="visual-guide__medical-warning" role="alert">
+          {medicalReviewWarning}
         </p>
-      ) : media.mediaType === "video" ? (
-        <video
-          className="visual-guide__media"
-          src={media.mediaUrl}
-          aria-label={accessibleName}
-          onError={() => setFailedMediaUrl(media.mediaUrl)}
-          controls
-          playsInline
-          preload="metadata"
-        />
-      ) : (
-        <img
-          className="visual-guide__media"
-          src={media.mediaUrl}
-          alt={accessibleName}
-          onError={() => setFailedMediaUrl(media.mediaUrl)}
-        />
       )}
-    </div>
+      <div className="visual-guide__canvas">
+        {mediaFailed ? (
+          <p className="visual-guide__media-error" role="alert">
+            The visual is currently unavailable.
+          </p>
+        ) : media.mediaType === "video" ? (
+          <video
+            className="visual-guide__media"
+            src={media.mediaUrl}
+            aria-label={accessibleName}
+            onError={() => setFailedMediaUrl(media.mediaUrl)}
+            controls
+            playsInline
+            preload="metadata"
+          />
+        ) : (
+          <img
+            className="visual-guide__media"
+            src={media.mediaUrl}
+            alt={accessibleName}
+            onError={() => setFailedMediaUrl(media.mediaUrl)}
+          />
+        )}
+      </div>
+    </>
   );
 }
 

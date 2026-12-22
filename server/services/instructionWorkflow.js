@@ -10,6 +10,8 @@ const coordinator = createInstructionCoordinator({
   cleanupTranscriptSession: cleanupSession,
   matchVisualInstruction,
   allowAutomaticMode: process.env.VISUAL_DEMO_MODE === "true",
+  allowUnreviewedMedicalPrototypes:
+    process.env.VISUAL_PROTOTYPE_DEMO_MODE === "true",
   getRoomStatus(sessionId) {
     return roomService.getPublicRoom(sessionId).status;
   },
