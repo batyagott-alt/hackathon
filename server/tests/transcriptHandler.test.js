@@ -1432,6 +1432,86 @@ test("aborts an in-flight API request when the overall deadline expires", async 
   assert.equal(requestCount, 1);
 });
 
+test("cleanup aborts active analysis and ignores a late provider response", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const event = createTranscript(sessionId);
+  const requestStarted = createDeferred();
+  let resolveResponse;
+  let requestSignal;
+  let requestCount = 0;
+
+  t.mock.method(global, "fetch", (_url, options) => {
+    requestCount += 1;
+    requestSignal = options.signal;
+    return new Promise((resolveResponsePromise) => {
+      resolveResponse = () => resolveResponsePromise(createAIResponse(
+        { status: "MATCH", text: event.text },
+        options.body,
+        [event.transcriptId]
+      ));
+      requestStarted.resolve();
+    });
+  });
+
+  const pendingResult = handleTranscript(event);
+  await requestStarted.promise;
+  assert.equal(cleanupSession(sessionId), true);
+  assert.equal(requestSignal.aborted, true);
+
+  const result = await pendingResult;
+  assert.equal(result.status, "INCOMPLETE");
+  assert.equal(result.reason, "STALE_ANALYSIS");
+
+  resolveResponse();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(requestCount, 1);
+  assert.deepEqual(getHistory(sessionId), []);
+});
+
+test("cleanup cancels a stale-context recovery request without another retry", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const firstRequestStarted = createDeferred();
+  const recoveryRequestStarted = createDeferred();
+  const requestSignals = [];
+
+  t.mock.method(global, "fetch", (_url, options) => {
+    const requestIndex = requestSignals.length;
+    requestSignals.push(options.signal);
+    if (requestIndex === 0) {
+      firstRequestStarted.resolve();
+    } else {
+      recoveryRequestStarted.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      options.signal.addEventListener(
+        "abort",
+        () => reject(new Error("Mock provider request aborted")),
+        { once: true }
+      );
+    });
+  });
+
+  const pendingResult = handleTranscript(createTranscript(sessionId));
+  await firstRequestStarted.promise;
+  await handleTranscript(createTranscript(sessionId, {
+    speaker: "citizen",
+    text: "I heard you.",
+    transcriptId: `citizen-${sessionId}`
+  }));
+  await recoveryRequestStarted.promise;
+
+  assert.equal(requestSignals.length, 2);
+  assert.equal(cleanupSession(sessionId), true);
+  assert.equal(requestSignals[1].aborted, true);
+
+  const result = await pendingResult;
+  assert.equal(result.status, "INCOMPLETE");
+  assert.equal(result.reason, "STALE_ANALYSIS");
+  assert.equal(requestSignals.length, 2);
+});
+
 test("continuous speech exhausts reanalysis without applying a stale suggestion", async (t) => {
   const { createSessionId } = await prepareTest(t);
   const sessionId = createSessionId();

@@ -288,3 +288,35 @@ test("uses a bounded timeout to clean up when acknowledgements never arrive", as
   assert.equal(result.room.status, "ended");
   assert.equal(harness.getDisconnectCount(), 1);
 });
+
+test("signals call termination before audio and room cleanup begins", async () => {
+  const room = roomService.createRoom();
+  const terminationSignals = [];
+  const harness = createSocketHarness({
+    onRoomEnding(sessionId) {
+      terminationSignals.push({
+        sessionId,
+        roomStatus: roomService.getPublicRoom(sessionId).status
+      });
+    }
+  });
+  const { dispatcher, citizen } = await joinBothParticipants(harness, room);
+
+  const ending = emitRoomEnd(dispatcher);
+  assert.deepEqual(terminationSignals, [{
+    sessionId: room.sessionId,
+    roomStatus: "active"
+  }]);
+  assert.equal(
+    harness.emitted.filter(({ event }) => event === "room:end:request").length,
+    1
+  );
+
+  await emitWithAck(dispatcher, "room:end:ready", { sessionId: room.sessionId });
+  await emitWithAck(citizen, "room:end:ready", { sessionId: room.sessionId });
+  const result = await ending;
+
+  assert.equal(result.ok, true);
+  assert.equal(result.room.status, "ended");
+  assert.equal(terminationSignals.length, 1);
+});

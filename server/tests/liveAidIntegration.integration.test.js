@@ -271,6 +271,8 @@ test("server integration isolates rooms and coordinates final transcripts and cl
   const instructionSequence = new Map();
   const detectionCalls = [];
   const matchingCalls = [];
+  const pendingAnalysisBySession = new Map();
+  const cancelledAnalysisSessions = new Set();
   let releaseHeldDispatcherA;
   const coordinator = createInstructionCoordinator({
     async handleTranscript(transcript) {
@@ -278,8 +280,16 @@ test("server integration isolates rooms and coordinates final transcripts and cl
       if (transcript.speaker !== "dispatcher") {
         return { sessionId: transcript.sessionId, status: "INCOMPLETE" };
       }
+      if (transcript.text === "Hold analysis during room ending") {
+        return new Promise((_resolve, reject) => {
+          pendingAnalysisBySession.set(transcript.sessionId, { reject });
+        });
+      }
       if (transcript.text === "AI unavailable") {
-        throw new Error("mock recognition service unavailable");
+        throw Object.assign(new Error("mock provider details must not be exposed"), {
+          name: "AIServiceError",
+          code: "NETWORK_ERROR"
+        });
       }
       if (transcript.text === "Analysis incomplete") {
         return {
@@ -312,7 +322,17 @@ test("server integration isolates rooms and coordinates final transcripts and cl
         ...(currentId ? { replacesInstructionId: currentId } : {})
       };
     },
-    cleanupTranscriptSession() {},
+    cleanupTranscriptSession(sessionId) {
+      const pendingAnalysis = pendingAnalysisBySession.get(sessionId);
+      if (pendingAnalysis) {
+        pendingAnalysisBySession.delete(sessionId);
+        cancelledAnalysisSessions.add(sessionId);
+        pendingAnalysis.reject(Object.assign(
+          new Error("Mock analysis cancelled for room termination."),
+          { name: "AIServiceError", code: "REQUEST_ABORTED" }
+        ));
+      }
+    },
     getRoomStatus(sessionId) {
       return roomService.getPublicRoom(sessionId).status;
     },
@@ -330,8 +350,15 @@ test("server integration isolates rooms and coordinates final transcripts and cl
         similarityScore: 0.97
       };
     },
-    async emitToRole(sessionId, role, event, payload) {
-      for (const socket of await io.in(sessionId).fetchSockets()) {
+    async emitToRole(sessionId, role, event, payload, shouldDeliver = () => true) {
+      const sockets = await io.in(sessionId).fetchSockets();
+      if (!shouldDeliver()) {
+        return;
+      }
+      for (const socket of sockets) {
+        if (!shouldDeliver()) {
+          return;
+        }
         if (socket.data.participant?.role === role) {
           socket.emit(event, payload);
         }
@@ -365,6 +392,7 @@ test("server integration isolates rooms and coordinates final transcripts and cl
   const removeRoomListener = registerRoomSocketHandlers(io, roomService, {
     transcriptionService,
     waitForAudioEnd: bridge.waitForAudioEnd,
+    onRoomEnding: (sessionId) => bridge.beginSessionEnding(sessionId),
     beforeRoomFinish: bridge.beforeRoomFinish,
     onRoomEnded: (sessionId) => bridge.endSession(sessionId),
     onSessionExpired: (sessionId) => bridge.closeCoordinatorSession(sessionId),
@@ -762,11 +790,34 @@ test("server integration isolates rooms and coordinates final transcripts and cl
     });
     await waitForCondition(() => mockTranscription.sentAudio.length === sentBeforeFailure + 1);
     assert.equal(mockTranscription.sentAudio.length, sentBeforeFailure + 1);
+    const unavailableNotice = waitForEvent(
+      dispatcherB,
+      "transcript:error",
+      (event) =>
+        event.sessionId === roomB.sessionId &&
+        event.code === "AI_UNAVAILABLE"
+    );
+    const citizenProviderError = assert.rejects(
+      waitForEvent(citizenB, "transcript:error", () => false, 120),
+      /Timed out waiting/
+    );
     mockTranscription.publishTranscript(
       createTranscript(roomB.sessionId, "dispatcher", "AI unavailable", "b-final-6")
     );
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    const providerNotice = await unavailableNotice;
+    assert.match(providerNotice.message, /temporarily unavailable/i);
+    assert.doesNotMatch(providerNotice.message, /mock provider details/i);
+    await citizenProviderError;
     assert.equal(roomService.getPublicRoom(roomB.sessionId).status, "active");
+
+    const sentAfterProviderError = mockTranscription.sentAudio.length;
+    dispatcherB.emit("audio:chunk", {
+      sessionId: roomB.sessionId,
+      speaker: "dispatcher",
+      sequence: 2,
+      audio: Buffer.alloc(3200)
+    });
+    await waitForCondition(() => mockTranscription.sentAudio.length === sentAfterProviderError + 1);
 
     const analysisIncompleteNotice = waitForEvent(
       dispatcherB,
@@ -796,6 +847,77 @@ test("server integration isolates rooms and coordinates final transcripts and cl
     assert.equal(detectionCalls.filter((item) => item.sessionId === roomA.sessionId).length, 1);
     assert.equal(detectionCalls.filter((item) => item.sessionId === roomB.sessionId).length, 7);
 
+    const roomD = roomService.createRoom();
+    roomIds.push(roomD.sessionId);
+    const dispatcherD = await connectAndJoin(roomD, "dispatcher");
+    const citizenD = await connectAndJoin(roomD, "citizen");
+    dispatchers.set(roomD.sessionId, dispatcherD);
+    await Promise.all([
+      startAudio(dispatcherD, roomD.sessionId, "dispatcher"),
+      startAudio(citizenD, roomD.sessionId, "citizen")
+    ]);
+
+    const activeAnalysisTranscript = createTranscript(
+      roomD.sessionId,
+      "dispatcher",
+      "Hold analysis during room ending",
+      "d-analysis-pending"
+    );
+    mockTranscription.publishTranscript(activeAnalysisTranscript);
+    await waitForCondition(() => pendingAnalysisBySession.has(roomD.sessionId));
+
+    const releaseDispatcherAudioClose = mockTranscription.holdNextClose(
+      roomD.sessionId,
+      "dispatcher"
+    );
+    const endingRequest = waitForEvent(
+      dispatcherD,
+      "room:end:request",
+      (event) => event.sessionId === roomD.sessionId
+    );
+    const endStartedAt = Date.now();
+    const endingResult = emitWithAck(dispatcherD, "room:end", undefined, 5000);
+    await endingRequest;
+    await waitForCondition(() => cancelledAnalysisSessions.has(roomD.sessionId));
+    assert.equal(roomService.getPublicRoom(roomD.sessionId).status, "active");
+
+    const lastTranscript = createTranscript(
+      roomD.sessionId,
+      "dispatcher",
+      "Please point to the window.",
+      "d-final-during-ending"
+    );
+    const lastTranscriptUpdate = waitForEvent(
+      dispatcherD,
+      "transcript:update",
+      (event) => event.transcriptId === lastTranscript.transcriptId
+    );
+    mockTranscription.publishTranscript(lastTranscript);
+    assert.equal((await lastTranscriptUpdate).text, lastTranscript.text);
+    assert.ok(
+      mockTranscription.getTranscriptHistory(roomD.sessionId)
+        .some(({ transcriptId }) => transcriptId === lastTranscript.transcriptId)
+    );
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(
+      detectionCalls.filter(
+        ({ sessionId, transcriptId }) =>
+          sessionId === roomD.sessionId &&
+          transcriptId === lastTranscript.transcriptId
+      ).length,
+      0
+    );
+
+    releaseDispatcherAudioClose();
+    const endedRoomD = await endingResult;
+    assert.equal(endedRoomD.room.status, "ended");
+    assert.ok(Date.now() - endStartedAt < 1000);
+    assert.equal(
+      monitors.get(dispatcherD).count("instruction:update"),
+      0
+    );
+    assert.ok(mockTranscription.cleanupCalls.includes(roomD.sessionId));
+
     const roomC = roomService.createRoom();
     roomIds.push(roomC.sessionId);
     const dispatcherC = await connectAndJoin(roomC, "dispatcher");
@@ -804,7 +926,7 @@ test("server integration isolates rooms and coordinates final transcripts and cl
       startAudio(dispatcherC, roomC.sessionId, "dispatcher"),
       startAudio(citizenC, roomC.sessionId, "citizen")
     ]);
-    await waitForCondition(() => mockTranscription.sentAudio.length === sentBeforeFailure + 3);
+    await waitForCondition(() => mockTranscription.sentAudio.length === sentBeforeFailure + 4);
     dispatcherC.disconnect();
     citizenC.disconnect();
     clients.delete(dispatcherC);

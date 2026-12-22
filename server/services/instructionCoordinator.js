@@ -4,6 +4,10 @@ const CPR_PROTOTYPE_VISUAL = Object.freeze({
   mediaType: "animation",
   mediaUrl: "/media/animations/cpr.svg"
 });
+const AI_PROVIDER_ERROR_NAMES = new Set([
+  "AIServiceError",
+  "InvalidAIResponseError"
+]);
 
 function isCPRPrototypeVisual(media) {
   return media?.mediaId === CPR_PROTOTYPE_VISUAL.mediaId &&
@@ -49,6 +53,7 @@ function createInstructionCoordinator({
   const sessions = new Map();
   const cprMonitorStates = new Map();
   const notificationQueues = new Map();
+  const endingSessions = new Set();
   let instructionResultHandler = onInstructionResult;
 
   if (typeof instructionResultHandler !== "function") {
@@ -101,6 +106,12 @@ function createInstructionCoordinator({
   }
 
   function assertSessionCanReceiveTranscript(sessionId) {
+    if (endingSessions.has(sessionId)) {
+      throw Object.assign(new Error("This call is ending."), {
+        code: "ROOM_ENDING"
+      });
+    }
+
     const status = getRoomStatus(sessionId);
     if (status !== "active") {
       throw Object.assign(new Error("Transcripts are accepted only in an active call."), {
@@ -110,6 +121,12 @@ function createInstructionCoordinator({
   }
 
   function assertSessionCanBeControlled(sessionId) {
+    if (endingSessions.has(sessionId)) {
+      throw Object.assign(new Error("This call is ending."), {
+        code: "ROOM_ENDING"
+      });
+    }
+
     const status = getRoomStatus(sessionId);
     if (status === "ended") {
       throw Object.assign(new Error("This call has ended."), {
@@ -118,11 +135,23 @@ function createInstructionCoordinator({
     }
   }
 
-  async function notify(sessionId, role, event, payload) {
+  async function notify(sessionId, role, event, payload, options = {}) {
+    const shouldDeliver = () =>
+      (options.allowDuringEnding || !endingSessions.has(sessionId)) &&
+      (!options.shouldDeliver || options.shouldDeliver());
+    if (!shouldDeliver()) {
+      return;
+    }
+
     const previous = notificationQueues.get(sessionId) || Promise.resolve();
     const delivery = previous
       .catch(() => {})
-      .then(() => emitToRole(sessionId, role, event, payload))
+      .then(() => {
+        if (!shouldDeliver()) {
+          return;
+        }
+        return emitToRole(sessionId, role, event, payload, shouldDeliver);
+      })
       .catch((error) => {
         onMatchingError(error, { sessionId, event, role });
       });
@@ -140,6 +169,8 @@ function createInstructionCoordinator({
           instructionId: monitorState.instructionId,
           state: null,
           reason
+        }, {
+          allowDuringEnding: true
         });
       }
     }
@@ -147,6 +178,8 @@ function createInstructionCoordinator({
       sessionId,
       instructionId,
       reason
+    }, {
+      allowDuringEnding: true
     });
   }
 
@@ -217,7 +250,45 @@ function createInstructionCoordinator({
     const { sessionId } = transcript;
     const session = getSession(sessionId);
     const lifecycleRevision = session.lifecycleRevision;
-    const result = await handleTranscript(transcript);
+    let result;
+    try {
+      result = await handleTranscript(transcript);
+    } catch (error) {
+      if (
+        sessions.get(sessionId) !== session ||
+        session.lifecycleRevision !== lifecycleRevision ||
+        getRoomStatus(sessionId) !== "active"
+      ) {
+        return { sessionId, status: "STALE" };
+      }
+
+      if (
+        !AI_PROVIDER_ERROR_NAMES.has(error?.name) ||
+        error?.code === "REQUEST_ABORTED" ||
+        error?.code === "STALE_CONTEXT"
+      ) {
+        throw error;
+      }
+
+      await notify(
+        sessionId,
+        "dispatcher",
+        "transcript:error",
+        {
+          sessionId,
+          code: "AI_UNAVAILABLE",
+          message:
+            "Instruction analysis is temporarily unavailable. Please repeat the instruction."
+        },
+        {
+          shouldDeliver: () =>
+            sessions.get(sessionId) === session &&
+            session.lifecycleRevision === lifecycleRevision &&
+            getRoomStatus(sessionId) === "active"
+        }
+      );
+      return { sessionId, status: "INCOMPLETE", reason: "AI_UNAVAILABLE" };
+    }
 
     if (
       sessions.get(sessionId) !== session ||
@@ -581,6 +652,7 @@ function createInstructionCoordinator({
     assertSessionId(sessionId);
     const session = sessions.get(sessionId);
     sessions.delete(sessionId);
+    cleanupTranscriptSession(sessionId);
 
     if (session) {
       session.matchRevision += 1;
@@ -595,7 +667,17 @@ function createInstructionCoordinator({
 
     await (notificationQueues.get(sessionId) || Promise.resolve());
     notificationQueues.delete(sessionId);
-    cleanupTranscriptSession(sessionId);
+  }
+
+  async function beginSessionEnding(sessionId, reason = "room-ending") {
+    assertSessionId(sessionId);
+    endingSessions.add(sessionId);
+    await closeSession(sessionId, reason);
+  }
+
+  function completeSessionEnding(sessionId) {
+    assertSessionId(sessionId);
+    endingSessions.delete(sessionId);
   }
 
   async function disconnectSession(sessionId) {
@@ -630,8 +712,10 @@ function createInstructionCoordinator({
 
   return {
     approve,
+    beginSessionEnding,
     cancelVisualization,
     closeSession,
+    completeSessionEnding,
     disconnectSession,
     getMode,
     getCPRMonitorState,

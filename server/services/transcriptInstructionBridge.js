@@ -65,6 +65,8 @@ function createTranscriptInstructionBridge({
   const activeStreams = new Set();
   const streamWaiters = new Map();
   const endingSessions = new Set();
+  const endingSessionTasks = new Map();
+  const endSessionTasks = new Map();
   let disposed = false;
 
   function report(error, context) {
@@ -199,6 +201,10 @@ function createTranscriptInstructionBridge({
   );
 
   async function flushSession(sessionId, timeoutMs = processingTimeoutMs) {
+    if (endingSessions.has(sessionId)) {
+      return true;
+    }
+
     const tasks = sessionTasks.get(sessionId);
     if (!tasks || tasks.size === 0) {
       return true;
@@ -257,28 +263,52 @@ function createTranscriptInstructionBridge({
     }
   }
 
-  async function endSession(sessionId, reason = "room-ended") {
-    if (endingSessions.has(sessionId)) {
-      return { sessionId, alreadyEnding: true };
+  function beginSessionEnding(sessionId, reason = "room-ending") {
+    const existingTask = endingSessionTasks.get(sessionId);
+    if (existingTask) {
+      return existingTask;
     }
+
     endingSessions.add(sessionId);
-    let coordinatorError = null;
+    let closeTask;
     try {
-      await instructionCoordinator.closeSession(sessionId, reason);
+      const beginEnding =
+        instructionCoordinator.beginSessionEnding ||
+        instructionCoordinator.closeSession;
+      closeTask = beginEnding.call(instructionCoordinator, sessionId, reason);
     } catch (error) {
-      coordinatorError = error;
       report(error, { sessionId, phase: "coordinator-cleanup" });
+      closeTask = Promise.resolve();
     }
-    try {
-      await flushSession(sessionId, processingTimeoutMs);
-      const result = await endTranscriptionSession(sessionId);
-      if (coordinatorError) {
-        throw coordinatorError;
+    const task = Promise.resolve(closeTask).catch((error) => {
+      report(error, { sessionId, phase: "coordinator-cleanup" });
+    });
+    endingSessionTasks.set(sessionId, task);
+    return task;
+  }
+
+  async function endSession(sessionId, reason = "room-ended") {
+    const existingTask = endSessionTasks.get(sessionId);
+    if (existingTask) {
+      return existingTask;
+    }
+
+    const closeTask = beginSessionEnding(sessionId, reason);
+    const task = (async () => {
+      try {
+        await closeTask;
+        return await endTranscriptionSession(sessionId);
+      } finally {
+        if (typeof instructionCoordinator.completeSessionEnding === "function") {
+          instructionCoordinator.completeSessionEnding(sessionId);
+        }
+        endingSessions.delete(sessionId);
+        endingSessionTasks.delete(sessionId);
+        endSessionTasks.delete(sessionId);
       }
-      return result;
-    } finally {
-      endingSessions.delete(sessionId);
-    }
+    })();
+    endSessionTasks.set(sessionId, task);
+    return task;
   }
 
   async function cancelVisualization(sessionId, instructionId) {
@@ -314,9 +344,12 @@ function createTranscriptInstructionBridge({
     activeStreams.clear();
     sessionTasks.clear();
     endingSessions.clear();
+    endingSessionTasks.clear();
+    endSessionTasks.clear();
   }
 
   return {
+    beginSessionEnding,
     beforeRoomFinish,
     cancelVisualization,
     closeCoordinatorSession,

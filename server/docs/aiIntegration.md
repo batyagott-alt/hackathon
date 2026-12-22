@@ -233,17 +233,26 @@ coalesced into the active per-session job; its in-flight request is aborted
 when the conversation changes, and only the latest context may be applied.
 Request timeouts are bounded by both `ADAPTION_TIMEOUT_MS` and the job's
 remaining deadline. Session cleanup aborts active requests and makes late
-responses stale. The transcript bridge allows 11 seconds to drain processing,
-providing a one-second margin over the analysis deadline without changing the
-separate audio-drain timeout.
+responses stale. The transcript bridge allows 11 seconds for ordinary
+processing drains, providing a one-second margin over the analysis deadline
+without changing the separate audio-drain timeout.
+
+When room termination is accepted, the room socket immediately starts
+session-ending cleanup before requesting audio shutdown. Active analysis and
+recovery are cancelled, and further instruction or visual publication is
+blocked. Finalized transcripts continue through the transcription service for
+delivery and storage; audio flushing and stream cleanup retain their existing
+behavior. Room completion does not wait for cancelled AI work.
 
 If the attempt or deadline budget is exhausted, the transcript layer returns
 `INCOMPLETE` with reason `ANALYSIS_INCOMPLETE`. The coordinator emits the
 existing `transcript:error` event only to the dispatcher, with a generic
 message and code `INSTRUCTION_ANALYSIS_INCOMPLETE`. It does not include
 transcript text, provider errors, or API details, and it is not sent to the
-citizen. API errors and rate limits continue to be surfaced as service errors;
-they are not converted into instruction matches.
+citizen. Provider failures, timeouts, and invalid provider responses use the
+same event with generic code `AI_UNAVAILABLE`; provider details are not
+included, and the citizen is not notified. Aborted requests and stale-context
+results are not reported as provider failures.
 
 ## Extraction and safety rules
 

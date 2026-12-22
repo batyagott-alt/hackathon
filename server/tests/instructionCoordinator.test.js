@@ -591,6 +591,183 @@ test("no match and model failures never display media or fail the call workflow"
   );
 });
 
+test("reports AI provider failures generically to the dispatcher only", async () => {
+  const emissions = [];
+  const errors = [
+    Object.assign(new Error("provider payload must not be exposed"), {
+      name: "AIServiceError",
+      code: "API_ERROR"
+    }),
+    Object.assign(new Error("provider timeout details must not be exposed"), {
+      name: "AIServiceError",
+      code: "TIMEOUT"
+    })
+  ];
+  const coordinator = createInstructionCoordinator({
+    async handleTranscript() {
+      throw errors.shift();
+    },
+    cleanupTranscriptSession() {},
+    async matchVisualInstruction() {
+      throw new Error("Visual matching should not run after an AI failure.");
+    },
+    getRoomStatus() {
+      return "active";
+    },
+    async emitToRole(sessionId, role, event, payload) {
+      emissions.push({ sessionId, role, event, payload });
+    }
+  });
+
+  for (const [index, code] of ["API_ERROR", "TIMEOUT"].entries()) {
+    const result = await coordinator.processTranscript({
+      sessionId: `provider-error-${index}`,
+      speaker: "dispatcher"
+    });
+    assert.equal(result.status, "INCOMPLETE");
+    assert.equal(result.reason, "AI_UNAVAILABLE");
+    assert.equal(emissions[index].role, "dispatcher");
+    assert.equal(emissions[index].event, "transcript:error");
+    assert.equal(emissions[index].payload.code, "AI_UNAVAILABLE");
+    assert.match(emissions[index].payload.message, /temporarily unavailable/i);
+    assert.doesNotMatch(emissions[index].payload.message, /provider payload|timeout details/i);
+  }
+
+  assert.equal(emissions.length, 2);
+  assert.equal(emissions.some(({ role }) => role === "citizen"), false);
+});
+
+test("cleans transcript analysis before waiting for visual cleanup notifications", async () => {
+  let resolveMatch;
+  let releaseVisualClear;
+  const matchStarted = createDeferred();
+  const visualClearStarted = createDeferred();
+  const transcriptCleanup = [];
+  const emissions = [];
+  const matchResultValue = matchResult("instruction-ending");
+  const coordinator = createInstructionCoordinator({
+    async handleTranscript() {
+      return matchResultValue;
+    },
+    cleanupTranscriptSession(sessionId) {
+      transcriptCleanup.push(sessionId);
+    },
+    matchVisualInstruction() {
+      matchStarted.resolve();
+      return new Promise((resolve) => {
+        resolveMatch = resolve;
+      });
+    },
+    getRoomStatus() {
+      return "active";
+    },
+    async emitToRole(_sessionId, role, event) {
+      emissions.push({ role, event });
+      if (event === "visual:clear") {
+        visualClearStarted.resolve();
+        await new Promise((resolve) => {
+          releaseVisualClear = resolve;
+        });
+      }
+    }
+  });
+
+  const processing = coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  await matchStarted.promise;
+  const closing = coordinator.closeSession("session-a", "room-ending");
+  await visualClearStarted.promise;
+
+  assert.deepEqual(transcriptCleanup, ["session-a"]);
+
+  releaseVisualClear();
+  resolveMatch(createMatch("session-a", "instruction-ending"));
+  await Promise.all([closing, processing]);
+  assert.equal(
+    emissions.some(({ event }) =>
+      ["visual:proposal", "visual:display"].includes(event)
+    ),
+    false
+  );
+});
+
+test("suppresses queued visual publication when termination starts before socket delivery", async () => {
+  const proposalStarted = createDeferred();
+  const emissions = [];
+  let releaseProposal;
+  const coordinator = createInstructionCoordinator({
+    async handleTranscript() {
+      return matchResult("instruction-ending");
+    },
+    cleanupTranscriptSession() {},
+    async matchVisualInstruction({ sessionId, instructionId }) {
+      return createMatch(sessionId, instructionId);
+    },
+    getRoomStatus() {
+      return "active";
+    },
+    async emitToRole(sessionId, role, event, payload, shouldDeliver) {
+      if (event === "visual:proposal") {
+        proposalStarted.resolve();
+        await new Promise((resolve) => {
+          releaseProposal = resolve;
+        });
+      }
+      if (shouldDeliver()) {
+        emissions.push({ sessionId, role, event, payload });
+      }
+    }
+  });
+
+  const processing = coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  await proposalStarted.promise;
+  const ending = coordinator.beginSessionEnding("session-a", "room-ending");
+
+  releaseProposal();
+  await Promise.all([processing, ending]);
+
+  assert.equal(
+    emissions.some(({ event }) =>
+      ["visual:proposal", "visual:display"].includes(event)
+    ),
+    false
+  );
+  assert.ok(emissions.some(({ event }) => event === "visual:clear"));
+});
+
+test("rejects new transcript and visual control requests while the room is ending", async () => {
+  const harness = createCoordinatorHarness({
+    results: [matchResult("instruction-after-ending")]
+  });
+  const { coordinator } = harness;
+
+  await coordinator.beginSessionEnding("session-a", "room-ending");
+
+  await assert.rejects(
+    coordinator.processTranscript({
+      sessionId: "session-a",
+      speaker: "dispatcher"
+    }),
+    { code: "ROOM_ENDING" }
+  );
+  await assert.rejects(
+    coordinator.setMode("session-a", "controlled"),
+    { code: "ROOM_ENDING" }
+  );
+
+  coordinator.completeSessionEnding("session-a");
+  const result = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(result.status, "MATCH");
+});
+
 test("a cancelled instruction stays hidden while a new instruction can be matched", async () => {
   const harness = createCoordinatorHarness({
     results: [
