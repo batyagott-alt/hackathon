@@ -15,12 +15,18 @@ const coordinator = createInstructionCoordinator({
   getRoomStatus(sessionId) {
     return roomService.getPublicRoom(sessionId).status;
   },
-  async emitToRole(sessionId, role, event, payload) {
+  async emitToRole(sessionId, role, event, payload, shouldDeliver = () => true) {
     if (!socketServer) {
       throw new Error("The Socket.IO server has not been attached.");
     }
     const sockets = await socketServer.in(sessionId).fetchSockets();
+    if (!shouldDeliver()) {
+      return;
+    }
     for (const socket of sockets) {
+      if (!shouldDeliver()) {
+        return;
+      }
       if (socket.data.participant?.role === role) {
         socket.emit(event, payload);
       }

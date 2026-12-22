@@ -80,6 +80,7 @@ function registerRoomSocketHandlers(io, roomService, options = {}) {
   const {
     endTimeoutMs = 5000,
     waitForAudioEnd = async () => ({ closed: false }),
+    onRoomEnding = async () => {},
     beforeRoomFinish = async () => {},
     onRoomEnded = async () => {},
     onSessionExpired = async () => {},
@@ -360,6 +361,13 @@ function registerRoomSocketHandlers(io, roomService, options = {}) {
             timer: null
           };
           endings.set(participant.sessionId, ending);
+          try {
+            Promise.resolve(onRoomEnding(participant.sessionId)).catch((error) => {
+              console.error("Could not begin room-ending cleanup:", error.message);
+            });
+          } catch (error) {
+            console.error("Could not begin room-ending cleanup:", error.message);
+          }
           ending.timer = setTimeout(
             () => maybeFinishRoom(participant.sessionId, "timeout"),
             endTimeoutMs
