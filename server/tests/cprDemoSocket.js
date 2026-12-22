@@ -4,11 +4,15 @@ const CPR_DEMO_VISUAL = Object.freeze({
   mediaId: "cpr",
   mediaType: "animation",
   mediaUrl: "/media/animations/cpr.svg",
-  text: "CPR demonstration animation"
+  text: "CPR demonstration animation",
+  requiresDispatcherApproval: true,
+  medicalReviewStatus: "unreviewed_prototype",
+  medicalReviewWarning: "UNVALIDATED PROTOTYPE MEDICAL VISUAL — NOT CLINICALLY VALIDATED. Demonstration only; not medical guidance."
 });
 
 function registerCprDemoSocket(io, socket, states) {
-  const { sessionId, speaker } = socket.data.liveAidParticipant;
+  const { sessionId, speaker, prototypeMode } = socket.data.liveAidParticipant;
+  if (prototypeMode !== true) return;
   const room = `demo-visual:${sessionId}`;
   socket.join(room);
 
@@ -18,7 +22,18 @@ function registerCprDemoSocket(io, socket, states) {
   const publishState = (state) => {
     io.to(room).emit("demo:cpr:state", { sessionId, state });
   };
-  const requireDispatcher = (callback) => {
+  const requirePrototypeMode = (payload, callback) => {
+    if (prototypeMode === true && payload?.prototypeMode === "cpr-demo-v1") {
+      return true;
+    }
+    acknowledge(callback, {
+      ok: false,
+      message: "This action requires explicit CPR prototype mode."
+    });
+    return false;
+  };
+  const requireDispatcher = (payload, callback) => {
+    if (!requirePrototypeMode(payload, callback)) return false;
     if (speaker === "dispatcher") return true;
     acknowledge(callback, {
       ok: false,
@@ -28,6 +43,7 @@ function registerCprDemoSocket(io, socket, states) {
   };
 
   socket.on("demo:cpr:state:get", (payload, callback) => {
+    if (!requirePrototypeMode(payload, callback)) return;
     if (payload?.sessionId !== sessionId) {
       acknowledge(callback, { ok: false, message: "The demo session did not match." });
       return;
@@ -36,9 +52,16 @@ function registerCprDemoSocket(io, socket, states) {
   });
 
   socket.on("demo:cpr:display", (payload, callback) => {
-    if (!requireDispatcher(callback)) return;
+    if (!requireDispatcher(payload, callback)) return;
     if (payload?.sessionId !== sessionId) {
       acknowledge(callback, { ok: false, message: "The demo session did not match." });
+      return;
+    }
+    if (payload.dispatcherApproved !== true) {
+      acknowledge(callback, {
+        ok: false,
+        message: "Dispatcher approval is required for the CPR prototype visual."
+      });
       return;
     }
 
@@ -57,7 +80,7 @@ function registerCprDemoSocket(io, socket, states) {
   });
 
   socket.on("demo:cpr:reset", (payload, callback) => {
-    if (!requireDispatcher(callback)) return;
+    if (!requireDispatcher(payload, callback)) return;
     if (payload?.sessionId !== sessionId) {
       acknowledge(callback, { ok: false, message: "The demo session did not match." });
       return;
@@ -75,7 +98,7 @@ function registerCprDemoSocket(io, socket, states) {
   });
 
   socket.on("demo:cpr:cancel", (payload, callback) => {
-    if (!requireDispatcher(callback)) return;
+    if (!requireDispatcher(payload, callback)) return;
     if (payload?.sessionId !== sessionId) {
       acknowledge(callback, { ok: false, message: "The demo session did not match." });
       return;

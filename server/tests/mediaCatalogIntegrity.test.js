@@ -106,6 +106,13 @@ test("the AED locator remains a secured, approval-gated Israel-only link", () =>
   assert.equal(item.requiresDispatcherApproval, true);
   assert.equal(item.medicalReviewStatus, "not_medical_instruction");
   assert.equal(item.linkDetails.coverageLabel, "Israel only");
+  assert.match(item.description.en, /listed AED locations/i);
+  assert.match(item.description.en, /availability is not verified/i);
+  assert.match(item.linkDetails.description, /availability is not verified/i);
+  assert.doesNotMatch(
+    `${item.description.en} ${item.semanticFeatures.action} ${item.linkDetails.description}`,
+    /\b(nearest|closest|guaranteed|currently available)\b/i
+  );
 });
 
 test("every catalog media path resolves to an existing file", () => {

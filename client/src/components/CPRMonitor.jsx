@@ -6,7 +6,7 @@ import {
   getCPRElapsedMs,
   isCPRAnimation,
   startCPRDemoMetronome
-} from "../preview/cprMonitorState.js";
+} from "../services/cprMonitorState.js";
 import "./CPRMonitor.css";
 
 function CPRMonitor({ visual, state, speaker, onResetTimer, monitorError = "" }) {

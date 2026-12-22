@@ -44,7 +44,8 @@ function startPreviewServer() {
     socket.data.liveAidParticipant = {
       participantId: `local-preview:${sessionId}:${speaker}`,
       sessionId,
-      speaker
+      speaker,
+      prototypeMode: socket.handshake.query.prototypeMode === "cpr-demo-v1"
     };
     next();
   });

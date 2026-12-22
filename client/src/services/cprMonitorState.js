@@ -2,9 +2,13 @@ export const CPR_DEMO_VISUAL = Object.freeze({
   mediaId: "cpr",
   mediaType: "animation",
   mediaUrl: "/media/animations/cpr.svg",
-  text: "CPR demonstration animation"
+  text: "CPR demonstration animation",
+  requiresDispatcherApproval: true,
+  medicalReviewStatus: "unreviewed_prototype",
+  medicalReviewWarning: "UNVALIDATED PROTOTYPE MEDICAL VISUAL — NOT CLINICALLY VALIDATED. Demonstration only; not medical guidance."
 });
 
+export const CPR_DEMO_MODE = "cpr-demo-v1";
 export const CPR_DEMO_BPM = 110;
 export const CPR_DEMO_BEAT_INTERVAL_MS = 60_000 / CPR_DEMO_BPM;
 

@@ -2,20 +2,23 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import {
+  CPR_DEMO_MODE,
   CPR_DEMO_BEAT_INTERVAL_MS,
   CPR_DEMO_VISUAL,
   formatCPRTime,
   getCPRElapsedMs,
   isCPRAnimation,
   startCPRDemoMetronome
-} from "./cprMonitorState.js";
+} from "../services/cprMonitorState.js";
 
 const require = createRequire(import.meta.url);
 const { registerCprDemoSocket } = require("../../../server/tests/cprDemoSocket.js");
 
 class FakeSocket {
-  constructor(speaker) {
-    this.data = { liveAidParticipant: { sessionId: "demo-session", speaker } };
+  constructor(speaker, prototypeMode = true) {
+    this.data = {
+      liveAidParticipant: { sessionId: "demo-session", speaker, prototypeMode }
+    };
     this.handlers = new Map();
     this.rooms = new Set();
     this.connected = true;
@@ -117,7 +120,59 @@ test("CPR demo synchronizes both views, preserves beats on reset, and cleans up 
   }), false);
 
   let response;
-  dispatcher.dispatch("demo:cpr:display", { sessionId: "demo-session" }, (ack) => {
+  for (const payload of [
+    { sessionId: "demo-session" },
+    { sessionId: "demo-session", prototypeMode: CPR_DEMO_MODE },
+    {
+      sessionId: "demo-session",
+      prototypeMode: "wrong-mode",
+      dispatcherApproved: true
+    },
+    {
+      sessionId: "demo-session",
+      prototypeMode: CPR_DEMO_MODE,
+      dispatcherApproved: false
+    }
+  ]) {
+    dispatcher.dispatch("demo:cpr:display", payload, (ack) => {
+      response = ack;
+    });
+    assert.equal(response.ok, false);
+    assert.equal(states.has("demo-session"), false);
+  }
+  citizen.dispatch("demo:cpr:display", {
+    sessionId: "demo-session",
+    prototypeMode: CPR_DEMO_MODE,
+    dispatcherApproved: true
+  }, (ack) => {
+    response = ack;
+  });
+  assert.equal(response.ok, false);
+  assert.equal(states.has("demo-session"), false);
+
+  dispatcher.dispatch("demo:cpr:state:get", {
+    sessionId: "demo-session",
+    prototypeMode: CPR_DEMO_MODE
+  }, (ack) => {
+    response = ack;
+  });
+  assert.deepEqual(response, { ok: true, state: null });
+  dispatcher.dispatch("demo:cpr:state:get", {
+    sessionId: "demo-session"
+  }, (ack) => {
+    response = ack;
+  });
+  assert.equal(response.ok, false);
+
+  const nonPrototypeSocket = new FakeSocket("dispatcher", false);
+  registerCprDemoSocket(io, nonPrototypeSocket, states);
+  assert.equal(nonPrototypeSocket.handlers.has("demo:cpr:display"), false);
+
+  dispatcher.dispatch("demo:cpr:display", {
+    sessionId: "demo-session",
+    prototypeMode: CPR_DEMO_MODE,
+    dispatcherApproved: true
+  }, (ack) => {
     response = ack;
   });
   assert.equal(response.ok, true);
@@ -125,6 +180,9 @@ test("CPR demo synchronizes both views, preserves beats on reset, and cleans up 
   assert.ok(displayedState);
   assert.deepEqual(citizenUpdates.at(-1), displayedState);
   assert.equal(isCPRAnimation(displayedState.visual), true);
+  assert.equal(displayedState.visual.requiresDispatcherApproval, true);
+  assert.equal(displayedState.visual.medicalReviewStatus, "unreviewed_prototype");
+  assert.match(displayedState.visual.medicalReviewWarning, /not clinically validated/i);
   now = displayedState.beatStartedAt;
 
   const cleanup = startCPRDemoMetronome({
@@ -146,7 +204,10 @@ test("CPR demo synchronizes both views, preserves beats on reset, and cleans up 
   assert.equal(audioContext.beeps, 1);
   assert.equal(activeInterval, true);
 
-  dispatcher.dispatch("demo:cpr:reset", { sessionId: "demo-session" }, (ack) => {
+  dispatcher.dispatch("demo:cpr:reset", {
+    sessionId: "demo-session",
+    prototypeMode: CPR_DEMO_MODE
+  }, (ack) => {
     response = ack;
   });
   assert.equal(response.ok, true);
@@ -169,7 +230,10 @@ test("CPR demo synchronizes both views, preserves beats on reset, and cleans up 
   assert.equal(schedulerError?.message, "Audio scheduling failed.");
   assert.equal(activeInterval, false);
 
-  dispatcher.dispatch("demo:cpr:cancel", { sessionId: "demo-session" }, (ack) => {
+  dispatcher.dispatch("demo:cpr:cancel", {
+    sessionId: "demo-session",
+    prototypeMode: CPR_DEMO_MODE
+  }, (ack) => {
     response = ack;
   });
   assert.equal(response.ok, true);

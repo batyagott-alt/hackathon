@@ -1,6 +1,6 @@
 import CPRMonitor from "../components/CPRMonitor.jsx";
 import VisualGuide from "../components/VisualGuide.jsx";
-import { isCPRAnimation } from "./cprMonitorState.js";
+import { isCPRAnimation } from "../services/cprMonitorState.js";
 
 export default function CPRDemoPanel({
   speaker,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { CPR_DEMO_MODE } from "../services/cprMonitorState.js";
 
 function isValidCPRDemoState(state, sessionId) {
   return state === null || (
@@ -6,6 +7,10 @@ function isValidCPRDemoState(state, sessionId) {
     state.visual?.mediaId === "cpr" &&
     state.visual?.mediaType === "animation" &&
     state.visual?.mediaUrl === "/media/animations/cpr.svg" &&
+    state.visual?.requiresDispatcherApproval === true &&
+    state.visual?.medicalReviewStatus === "unreviewed_prototype" &&
+    typeof state.visual?.medicalReviewWarning === "string" &&
+    state.visual.medicalReviewWarning.trim() !== "" &&
     Number.isFinite(state.timerStartedAt) &&
     Number.isFinite(state.beatStartedAt) &&
     Number.isFinite(state.instanceId)
@@ -29,7 +34,10 @@ export function useCPRDemoState(socket, speaker, sessionId) {
       setError("");
     };
     const requestState = () => {
-      socket.emit("demo:cpr:state:get", { sessionId }, (response) => {
+      socket.emit("demo:cpr:state:get", {
+        sessionId,
+        prototypeMode: CPR_DEMO_MODE
+      }, (response) => {
         if (!response?.ok || !isValidCPRDemoState(response.state, sessionId)) {
           setError(response?.message || "The CPR demo state could not be loaded.");
           return;
@@ -50,7 +58,7 @@ export function useCPRDemoState(socket, speaker, sessionId) {
     };
   }, [sessionId, socket]);
 
-  const sendCommand = useCallback((eventName, fallbackMessage) => {
+  const sendCommand = useCallback((eventName, fallbackMessage, approved = false) => {
     if (speaker !== "dispatcher") {
       setError("Only the dispatcher can control the CPR demo.");
       return;
@@ -61,7 +69,11 @@ export function useCPRDemoState(socket, speaker, sessionId) {
     }
 
     setError("");
-    socket.emit(eventName, { sessionId }, (response) => {
+    socket.emit(eventName, {
+      sessionId,
+      prototypeMode: CPR_DEMO_MODE,
+      ...(approved ? { dispatcherApproved: true } : {})
+    }, (response) => {
       if (!response?.ok) {
         setError(response?.message || fallbackMessage);
       }
@@ -69,7 +81,11 @@ export function useCPRDemoState(socket, speaker, sessionId) {
   }, [sessionId, socket, speaker]);
 
   const showCPRAnimation = useCallback(() => {
-    sendCommand("demo:cpr:display", "The CPR animation could not be displayed.");
+    sendCommand(
+      "demo:cpr:display",
+      "The CPR animation could not be displayed.",
+      true
+    );
   }, [sendCommand]);
   const resetTimer = useCallback(() => {
     sendCommand("demo:cpr:reset", "The CPR timer could not be reset.");
