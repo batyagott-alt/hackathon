@@ -504,6 +504,15 @@ function registerTranscriptSocket(io, socket, options = {}) {
   let stream = null;
   let streamEnded = false;
   let disconnected = false;
+  function notifyDispatcher(state, details = {}) {
+    if (context.speaker !== "citizen") return;
+    const dispatcher = getSessionMembers(context.sessionId)?.get("dispatcher");
+    for (const id of dispatcher?.socketIds || []) {
+      io.to(id).emit("citizen:transcription", {
+        sessionId: context.sessionId, state, ...details
+      });
+    }
+  }
   const unsubscribeTranscript = transcriptionService.subscribeTranscripts(
     (transcript) => socket.emit("transcript:update", transcript),
     { sessionId: context.sessionId }
@@ -512,6 +521,9 @@ function registerTranscriptSocket(io, socket, options = {}) {
     transcriptionService.on("stream:connection", (event) => {
       if (event.sessionId === context.sessionId && event.speaker === context.speaker) {
         socket.emit("transcription:connection", event);
+        if (stream && event.streamId === stream.streamId && !stream.closing) {
+          notifyDispatcher(event.state, { attempt: event.attempt, limit: event.limit });
+        }
       }
     }),
     transcriptionService.on("routing:update", (update) => {
@@ -530,6 +542,10 @@ function registerTranscriptSocket(io, socket, options = {}) {
       }
     }),
     transcriptionService.on("stream:error", (event) => {
+      if (event.sessionId === context.sessionId && event.speaker === context.speaker &&
+          stream && event.streamId === stream.streamId && !stream.closing) {
+        notifyDispatcher("interrupted");
+      }
       if (event.sessionId === context.sessionId) {
         emitError(socket, "transcript:error", event.error, "TRANSCRIPTION_FAILED",
           "Transcription stream failed.");
@@ -542,7 +558,10 @@ function registerTranscriptSocket(io, socket, options = {}) {
         && stream
         && event.streamId === stream.streamId
       ) {
-        if (!stream.closing) socket.emit("audio:stopped", { streamId: stream.streamId });
+        if (!stream.closing) {
+          notifyDispatcher("unavailable");
+          socket.emit("audio:stopped", { streamId: stream.streamId });
+        }
         streamEnded = true;
         stream = null;
       }
@@ -552,6 +571,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
   function failActiveStream(error, message) {
     emitError(socket, "transcript:error", error, "INVALID_AUDIO", message);
     if (stream && !stream.closing) {
+      notifyDispatcher("unavailable");
       stream.closing = true;
       socket.emit("audio:stopped", { streamId: stream.streamId });
       void transcriptionService.endStream(
@@ -705,6 +725,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
       });
     } catch (error) {
       stream = null;
+      notifyDispatcher("unavailable");
       acknowledge(callback, { ok: false, code: "TRANSCRIPTION_START_FAILED", message: error.message });
     } finally {
       streamStarting = false;
@@ -1076,6 +1097,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
     const activeStream = stream;
     stream = null;
     if (activeStream) {
+      if (!activeStream.closing) notifyDispatcher("interrupted");
       activeStream.closing = true;
       void transcriptionService.endStream(
         context.sessionId,

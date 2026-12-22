@@ -168,22 +168,25 @@
   }
 }
 .transcription-notice {
-  position: fixed;
-  bottom: 6rem;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 50;
+  grid-column: 1 / -1;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
   display: flex;
   gap: .75rem;
   align-items: center;
-  width: max-content;
-  max-width: 90vw;
+  min-width: 0;
+  max-width: 100%;
   background: #fff4da;
   color: #633600;
   border: 1px solid #e5bc72;
   border-radius: .75rem;
   padding: .65rem 1rem;
   font: 600 14px/1.4 system-ui, sans-serif;
+}
+.dispatcher-call__controls .dispatcher-call__voice:has(.transcription-notice) {
+  flex-wrap: wrap;
 }
 .transcription-notice button {
   color: white;

@@ -32,6 +32,39 @@ function VoiceCall({
   const [muted, setMuted] = useState(false);
   const [audioStatus, setAudioStatus] = useState("Not sending");
   const [notice, setNotice] = useState("");
+  const [citizenNotice, setCitizenNotice] = useState("");
+  useEffect(() => {
+    if (!socket || role !== "dispatcher") return;
+    let interrupted = false;
+    let timer;
+    const clear = () => {
+      clearTimeout(timer);
+      setCitizenNotice("");
+    };
+    function update(event) {
+      if (event.sessionId !== sessionId) return;
+      clearTimeout(timer);
+      if (event.state === "connected") {
+        if (!interrupted) return;
+        setCitizenNotice("Citizen transcription restored");
+        interrupted = false;
+        timer = setTimeout(clear, 4000);
+        return;
+      }
+      interrupted = true;
+      setCitizenNotice(event.state === "reconnecting"
+        ? `Citizen transcription interrupted. Reconnecting (${event.attempt}/${event.limit})`
+        : event.state === "unavailable" ? "Citizen transcription unavailable. Ask the citizen to retry."
+        : "Citizen transcription interrupted");
+    }
+    socket.on("citizen:transcription", update);
+    socket.on("disconnect", clear);
+    return () => {
+      clearTimeout(timer);
+      socket.off("citizen:transcription", update);
+      socket.off("disconnect", clear);
+    };
+  }, [socket, role, sessionId]);
   const [error, setError] = useState("");
   const iceConfig = useMemo(getIceServerConfig, []);
   const audioWorkletUrl = `${import.meta.env.BASE_URL}worklets/pcm16kProcessor.js`;
@@ -124,9 +157,10 @@ function VoiceCall({
   }
 
   const unavailable = audioStatus === "Audio processing unavailable" && microphoneEnabled;
-  const feedback = unavailable || notice ? (
+  const feedback = unavailable || notice || citizenNotice ? (
     <span className="transcription-notice" role="status">
-      {unavailable ? "Transcription unavailable" : notice}
+      {citizenNotice && <span>{citizenNotice}</span>}
+      {(unavailable || notice) && <span>{unavailable ? "Your transcription is unavailable" : notice}</span>}
       {unavailable && <button type="button" onClick={retryAudioStreaming}>Retry transcription</button>}
     </span>
   ) : null;

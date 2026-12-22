@@ -118,6 +118,31 @@ test("connection resets preserve queued PCM and stop after three retries", (t) =
   assert.equal(closed.length, 1);
 });
 
+test("endpointing defaults to 10, accepts millisecond overrides and rejects invalid input", t => {
+  const saved = { ...process.env };
+  t.after(() => {
+    for (const key of ["DEEPGRAM_API_KEY", "DEEPGRAM_ENDPOINTING_MS"]) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+  process.env.DEEPGRAM_API_KEY = "mock";
+  delete process.env.DEEPGRAM_ENDPOINTING_MS;
+  const open = () => deepgramService.createTranscriptionConnection("timing", "dispatcher", {});
+  for (const value of [undefined, "150", "300"]) {
+    if (value) process.env.DEEPGRAM_ENDPOINTING_MS = value;
+    const socket = open();
+    const query = new URL(socket.url).searchParams;
+    assert.equal(query.get("endpointing"), value || "10");
+    assert.equal(query.get("interim_results"), "true");
+    closeMockConnection("timing", "dispatcher", socket);
+  }
+  for (const value of ["", "-1", "0", "1.5", "10ms", "9007199254740992"]) {
+    process.env.DEEPGRAM_ENDPOINTING_MS = value;
+    assert.throws(open, /DEEPGRAM_ENDPOINTING_MS/);
+  }
+});
+
 test("language hints are opt-in and citizens remain in automatic detection mode", () => {
   const originalApiKey = process.env.DEEPGRAM_API_KEY;
   const originalHintsFlag = process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED;

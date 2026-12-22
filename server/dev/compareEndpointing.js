@@ -67,6 +67,7 @@ function replay(pcm, pause) {
       if (text) firstFinalMs ??= ms;
       if (text || result.speech_final) segments.push({
         text, language: alt?.languages?.[0] || alt?.words?.[0]?.language,
+        confidence: alt?.confidence ?? null,
         speechFinal: Boolean(result.speech_final)
       });
     });
@@ -87,7 +88,7 @@ async function evaluate(segments, language, expected, services) {
   try {
     for (const segment of segments) {
       const result = await handleTranscript({
-        ...segment, language: segment.language || language, sessionId,
+        confidence: null, ...segment, language: segment.language || language, sessionId,
         speaker: "dispatcher", isFinal: true, transcriptId: randomUUID(), timestamp: Date.now()
       });
       if (result.status === "MATCH") {

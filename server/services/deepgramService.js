@@ -331,6 +331,10 @@ function createTranscriptionConnection(
   if (!/^(multi|[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*)$/.test(language)) {
     throw new Error("Invalid DEEPGRAM_TRANSCRIPTION_LANGUAGE.");
   }
+  const endpointing = (process.env.DEEPGRAM_ENDPOINTING_MS ?? "10").trim();
+  if (!/^[1-9]\d*$/.test(endpointing) || !Number.isSafeInteger(Number(endpointing))) {
+    throw new Error("DEEPGRAM_ENDPOINTING_MS must be a positive integer in milliseconds.");
+  }
   const query = new URLSearchParams({
     model: "nova-3",
     language,
@@ -340,7 +344,7 @@ function createTranscriptionConnection(
     channels: "1",
     interim_results: "true",
     smart_format: "true",
-    endpointing: "10"
+    endpointing
   });
 
   // Preserve the existing options interface.

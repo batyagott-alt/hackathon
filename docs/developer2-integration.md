@@ -41,7 +41,21 @@ these panels, and `/visual-demo` continues to use its standalone page.
   `multi` for automatic language detection and switching. Set it to a
   language code such as `he` to use a fixed language for both speakers.
   The service sends 16 kHz mono Linear16 PCM with `interim_results=true`,
-  `smart_format=true`, and `endpointing=10` (10 ms of silence).
+  `smart_format=true`, and `endpointing=10` by default. Set
+  `DEEPGRAM_ENDPOINTING_MS` to a positive safe integer in milliseconds
+  to change the silence threshold for new streams. Invalid values reject
+  stream startup. The request omits `punctuate` and `vad_events`. Smart
+  formatting handles punctuation. No separate VAD events are requested.
+  With a fixed language, that code is used if a result lacks language metadata.
+
+  The instruction bridge waits 300 ms after a dispatcher speech endpoint.
+  Further speech restarts the wait and adjacent final fragments are grouped
+  for analysis only. Live captions and translation retain their original events.
+  A Hebrew and English negation guard suppresses positive matches from
+  recognized negative phrases. This heuristic cannot detect omitted words
+  or guarantee correct interpretation. Explicit cancellation remains available.
+  The dispatcher receives scoped `citizen:transcription` notices for the
+  citizen's stream. Retry controls operate on the local speaker only.
 
   The profile panel reads the language mode and allowed codes via
   `transcription:settings`. Spoken languages are optional dispatcher hints.

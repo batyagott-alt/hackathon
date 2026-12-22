@@ -57,6 +57,37 @@ function createIo() {
   };
 }
 
+test("citizen connection notices target only this room's dispatcher and current stream", async t => {
+  const io = createIo();
+  const events = new (require("node:events").EventEmitter)();
+  t.mock.method(transcriptionService, "on", (name, listener) => {
+    events.on(name, listener);
+    return () => events.off(name, listener);
+  });
+  t.mock.method(transcriptionService, "startStream", async () => ({ streamId: "new" }));
+  const sessionId = "notice-room";
+  const join = (id, speaker, room = sessionId) => {
+    const socket = createSocket(id, { participantId: id, sessionId: room, speaker });
+    registerTranscriptSocket(io, socket);
+    t.after(() => socket.disconnect());
+    return socket;
+  };
+  join("dispatch", "dispatcher");
+  join("other", "dispatcher", "other-room");
+  const citizen = join("caller", "citizen");
+  const response = await new Promise(resolve => citizen.trigger("audio:start", { sessionId, speaker: "citizen" }, resolve));
+  assert.ok(response.ok);
+  const data = { sessionId, speaker: "citizen", streamId: "new" };
+  events.emit("stream:connection", { ...data, state: "connected", streamId: "old" });
+  events.emit("stream:connection", { ...data, state: "reconnecting", attempt: 1, limit: 3 });
+  events.emit("stream:connection", { ...data, state: "connected" });
+  events.emit("stream:error", { ...data, error: new Error("interrupted") });
+  events.emit("stream:closed", { ...data, unexpected: true });
+  const notices = io.emitted.filter(e => e.event === "citizen:transcription");
+  assert.deepEqual(notices.map(e => e.payload.state), ["reconnecting", "connected", "interrupted", "unavailable"]);
+  assert.ok(notices.every(e => e.room === "dispatch" && e.payload.sessionId === sessionId));
+});
+
 test("socket audio handlers enforce authenticated identity, binary size, and sequence", async () => {
   const original = {
     subscribeTranscripts: transcriptionService.subscribeTranscripts,

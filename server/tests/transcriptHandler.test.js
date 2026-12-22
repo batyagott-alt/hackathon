@@ -186,6 +186,33 @@ test("handleTranscript ignores interim updates and does not store them", async (
   assert.equal(getHistory(sessionId).length, 1);
 });
 
+test("a split negation blocks a positive model match across endpoints in English and Hebrew", async t => {
+  const { createSessionId } = await prepareTest(t);
+  const cases = [["en", "Do not...", "open the door"], ["he", "אל תעשה...", "עיסוי לב"], ["he", "אל", "תפתחי את הדלת"]];
+  mockAIResponses(t, cases.flatMap(([, , text]) => [
+    { status: "INCOMPLETE", text: null }, { status: "MATCH", text }, { status: "MATCH", text }
+  ]));
+  for (const [language, prefix, text] of cases) {
+    const session = createSessionId();
+    const send = phrase => handleTranscript(createTranscript(session, { text: phrase, language }));
+    await send(prefix);
+    assert.equal((await send(text)).status, "NO_MATCH");
+    assert.equal((await send(text)).status, "MATCH");
+  }
+});
+
+test("negation within a combined utterance cannot publish an instruction", async t => {
+  const { createSessionId } = await prepareTest(t);
+  const cases = [["he", "אל", "תפתחי את הדלת"], ["en", "Do not", "open the door"]];
+  mockAIResponses(t, cases.map(([, first, rest]) => ({ status: "MATCH", text: first + " " + rest })));
+  for (const [language, first, rest] of cases) {
+    const sessionId = createSessionId();
+    await handleTranscript(createTranscript(sessionId, { language, text: first, speechFinal: false }));
+    const result = await handleTranscript(createTranscript(sessionId, { language, text: rest }));
+    assert.equal(result.reason, "NEGATED_SOURCE");
+  }
+});
+
 test("handleTranscript requires transcriptId on finalized events", async (t) => {
   const { createSessionId } = await prepareTest(t);
   const sessionId = createSessionId();
