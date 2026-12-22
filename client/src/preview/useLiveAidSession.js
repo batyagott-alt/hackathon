@@ -369,6 +369,7 @@ export function useLiveAidSession(speaker, sessionId) {
 
   return {
     ...transcript,
+    socket,
     speaker,
     sessionId,
     connectionState,

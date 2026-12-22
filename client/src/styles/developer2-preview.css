@@ -295,3 +295,76 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+.cpr-demo-panel {
+  padding: 18px;
+}
+
+.cpr-demo-panel .panel-heading h2 {
+  font-size: 15px;
+}
+
+.cpr-demo-panel__status {
+  padding: 6px 9px;
+  border: 1px solid #e1eaec;
+  border-radius: 999px;
+  color: #71838b;
+  background: #fff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.cpr-demo-panel__status.is-active {
+  border-color: #d7ebe7;
+  color: #177d75;
+  background: #f2fbf9;
+}
+
+.cpr-demo-panel__visual {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.cpr-demo-panel__visual > .visual-guide__canvas {
+  min-height: 120px;
+  margin: 0;
+  padding: 12px;
+}
+
+.cpr-demo-panel__visual > .visual-guide__canvas .visual-guide__media {
+  max-height: 180px;
+}
+
+.cpr-demo-panel__empty {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px dashed #dfe8e9;
+  border-radius: 12px;
+  color: #72868e;
+  background: #fbfdfd;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.cpr-demo-panel__empty p,
+.cpr-demo-panel__error {
+  margin: 0;
+}
+
+.cpr-demo-panel__empty .button {
+  min-height: 34px;
+}
+
+.cpr-demo-panel__stop {
+  justify-self: start;
+}
+
+.cpr-demo-panel__error {
+  margin-top: 10px;
+  color: #94484d;
+  font-size: 11px;
+}

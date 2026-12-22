@@ -7,13 +7,13 @@ const { Server } = require("socket.io");
 const dotenv = require("dotenv");
 const { transcriptionService } = require("../services/transcriptionService");
 const { registerTranscriptSocket } = require("../socket/transcriptSocket");
+const { registerCprDemoSocket } = require("./cprDemoSocket");
 
 const HOST = "127.0.0.1";
 const PORT = 3002;
 const CLIENT_BUILD = path.resolve(__dirname, "../../client/dist");
 const ENV_FILE = path.resolve(__dirname, "../.env");
 const SPEAKERS = new Set(["dispatcher", "citizen"]);
-
 function startPreviewServer() {
   dotenv.config({ path: ENV_FILE, quiet: true });
 
@@ -27,6 +27,7 @@ function startPreviewServer() {
     serveClient: false,
     cors: { origin: `http://${HOST}:${PORT}` }
   });
+  const cprDemoStates = new Map();
 
   io.use((socket, next) => {
     const sessionId = socket.handshake.query.sessionId;
@@ -50,6 +51,7 @@ function startPreviewServer() {
 
   io.on("connection", (socket) => {
     registerTranscriptSocket(io, socket);
+    registerCprDemoSocket(io, socket, cprDemoStates);
   });
 
   httpServer.listen(PORT, HOST, () => {
@@ -61,6 +63,7 @@ function startPreviewServer() {
     if (shuttingDown) return;
     shuttingDown = true;
     try {
+      cprDemoStates.clear();
       await transcriptionService.closeAll();
       await new Promise((resolve) => io.close(resolve));
       console.log(`LiveAid developer preview stopped (${signal}).`);
@@ -88,4 +91,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { startPreviewServer };
+module.exports = { registerCprDemoSocket, startPreviewServer };
