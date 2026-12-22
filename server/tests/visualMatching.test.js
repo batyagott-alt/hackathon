@@ -71,6 +71,8 @@ test("returns the shared integration shape with the instruction identifiers", as
     "mediaId",
     "mediaUrl",
     "mediaType",
+    "requiresDispatcherApproval",
+    "medicalReviewStatus",
     "similarityScore",
   ]);
   assert.equal(result.sessionId, "123");
@@ -78,6 +80,8 @@ test("returns the shared integration shape with the instruction identifiers", as
   assert.equal(result.mediaId, "demo-phone-link");
   assert.equal(result.mediaUrl, "/media/animations/demo-phone-link.svg");
   assert.equal(result.mediaType, "animation");
+  assert.equal(result.requiresDispatcherApproval, false);
+  assert.equal(result.medicalReviewStatus, "not_medical_instruction");
   assert.ok(Number.isFinite(result.similarityScore));
 });
 

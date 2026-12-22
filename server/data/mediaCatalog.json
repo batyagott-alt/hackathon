@@ -16,7 +16,9 @@
       "mediaType": "animation",
       "mediaPath": "/media/animations/demo-phone-link.svg",
       "isDemo": true,
-      "approved": false
+      "approved": false,
+      "requiresDispatcherApproval": false,
+      "medicalReviewStatus": "not_medical_instruction"
     },
     {
       "id": "demo-raise-hand",
@@ -34,7 +36,9 @@
       "mediaType": "animation",
       "mediaPath": "/media/animations/demo-raise-hand.svg",
       "isDemo": true,
-      "approved": false
+      "approved": false,
+      "requiresDispatcherApproval": false,
+      "medicalReviewStatus": "not_medical_instruction"
     },
     {
       "id": "demo-point-to-door",
@@ -52,7 +56,9 @@
       "mediaType": "animation",
       "mediaPath": "/media/animations/demo-point-to-door.svg",
       "isDemo": true,
-      "approved": false
+      "approved": false,
+      "requiresDispatcherApproval": false,
+      "medicalReviewStatus": "not_medical_instruction"
     },
     {
       "id": "demo-sit-on-chair",
@@ -70,7 +76,9 @@
       "mediaType": "animation",
       "mediaPath": "/media/animations/demo-sit-on-chair.svg",
       "isDemo": true,
-      "approved": false
+      "approved": false,
+      "requiresDispatcherApproval": false,
+      "medicalReviewStatus": "not_medical_instruction"
     },
     {
       "id": "demo-arrow-right",
@@ -88,7 +96,9 @@
       "mediaType": "animation",
       "mediaPath": "/media/animations/demo-arrow-right.svg",
       "isDemo": true,
-      "approved": false
+      "approved": false,
+      "requiresDispatcherApproval": false,
+      "medicalReviewStatus": "not_medical_instruction"
     },
     {
       "id": "cpr",

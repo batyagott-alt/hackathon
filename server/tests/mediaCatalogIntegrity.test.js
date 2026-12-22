@@ -62,6 +62,15 @@ test("every catalog item carries the fields the matcher and the client require",
     assert.match(item.mediaPath, LOCAL_MEDIA_URL, `${item.id}: mediaPath must be a local media URL`);
     assert.equal(typeof item.isDemo, "boolean", `${item.id}: isDemo`);
     assert.equal(typeof item.approved, "boolean", `${item.id}: approved`);
+    assert.equal(
+      typeof item.requiresDispatcherApproval,
+      "boolean",
+      `${item.id}: requiresDispatcherApproval`,
+    );
+    assert.ok(
+      ALLOWED_REVIEW_STATUSES.includes(item.medicalReviewStatus),
+      `${item.id}: medicalReviewStatus`,
+    );
   }
 });
 
@@ -107,6 +116,8 @@ test("the five demo animations are preserved unchanged", () => {
   );
   for (const item of demoItems) {
     assert.equal(item.approved, false, `${item.id}: demo media stays unapproved`);
+    assert.equal(item.requiresDispatcherApproval, false, `${item.id}: non-medical demo stays automatic`);
+    assert.equal(item.medicalReviewStatus, "not_medical_instruction", `${item.id}: non-medical demo review status`);
     assert.equal(item.mediaType, "animation", `${item.id}: demo media stays an animation`);
     assert.equal(item.mediaPath, `/media/animations/${item.id}.svg`, `${item.id}: demo media path`);
   }

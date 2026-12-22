@@ -98,6 +98,14 @@ test("integrated animations stay approval-gated through the shared interface", {
     assert.equal(result.mediaId, entry.id);
     assert.equal(result.mediaType, "animation");
     assert.equal(result.mediaUrl, `/media/animations/${entry.id}.svg`);
+    assert.equal(result.requiresDispatcherApproval, true);
+    assert.equal(
+      result.medicalReviewStatus,
+      entry.id === "open-door" ||
+        ["first-aid-kit", "move-to-safety", "share-location", "wait-for-instruction"].includes(entry.id)
+        ? "not_medical_instruction"
+        : "unreviewed_prototype",
+    );
     assert.ok(Number.isFinite(result.similarityScore));
   }
 });
