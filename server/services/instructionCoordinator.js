@@ -1,5 +1,14 @@
 const VALID_MODES = new Set(["automatic", "controlled"]);
 
+function isValidHttpsUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 function createInstructionCoordinator({
   handleTranscript,
   cleanupTranscriptSession,
@@ -132,6 +141,9 @@ function createInstructionCoordinator({
   }
 
   function isValidMatch(match, sessionId, instructionId) {
+    const isSupportedMediaType =
+      ["animation", "video"].includes(match?.mediaType) ||
+      (match?.mediaType === "link" && isValidHttpsUrl(match.mediaUrl));
     return Boolean(
       match &&
         match.sessionId === sessionId &&
@@ -140,7 +152,7 @@ function createInstructionCoordinator({
         match.mediaId.trim() !== "" &&
         typeof match.mediaUrl === "string" &&
         match.mediaUrl.trim() !== "" &&
-        ["animation", "video"].includes(match.mediaType) &&
+        isSupportedMediaType &&
         (match.similarityScore === null ||
           (typeof match.similarityScore === "number" &&
             Number.isFinite(match.similarityScore)))

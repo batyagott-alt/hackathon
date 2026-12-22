@@ -2,6 +2,26 @@
   "version": 1,
   "items": [
     {
+      "id": "aed-locator",
+      "description": {
+        "en": "A locator for finding the nearest automated external defibrillator (AED) and checking where one is available. The Israeli Defi registry helps find an AED or arrange for someone to bring one to the person who needs it."
+      },
+      "semanticFeatures": {
+        "action": "Find the closest AED, locate a defibrillator, check where emergency equipment is available, or ask someone to bring an AED to a person in need.",
+        "entities": "An automated external defibrillator, also called an AED or defibrillator, and its location as emergency equipment."
+      },
+      "mediaType": "link",
+      "mediaPath": "https://defi.co.il/",
+      "linkDetails": {
+        "kicker": "AED LOCATOR",
+        "title": "Find an AED",
+        "description": "Search the Defi registry for AED locations in Israel.",
+        "providerName": "Defi",
+        "coverageLabel": "Israel only",
+        "actionLabel": "Open AED locator"
+      }
+    },
+    {
       "id": "demo-phone-link",
       "description": {
         "en": "A person holds a smartphone and opens a shared web link in the phone's browser to view the linked page. The main action is opening an internet link on a mobile device."
