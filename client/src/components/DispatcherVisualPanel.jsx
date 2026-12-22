@@ -8,6 +8,7 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
     approvedInstructionId,
     cancel,
     content,
+    displayedContent,
     error,
     mode,
     notice,
@@ -21,13 +22,15 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
   });
 
   const isApproved = content && approvedInstructionId === content.instructionId;
+  const isDisplayed = displayedContent
+    && content?.instructionId === displayedContent.instructionId;
 
   return (
-    <section className="call-visual-panel" aria-labelledby="dispatcher-visual-title">
+    <section className="call-visual-panel dispatcher-visual-panel" aria-labelledby="dispatcher-visual-title">
       <div className="call-visual-panel__heading">
         <div>
-          <p className="eyebrow">VISUAL ASSISTANCE</p>
-          <h3 id="dispatcher-visual-title">Instruction and visual</h3>
+          <p className="eyebrow">CITIZEN VIEW</p>
+          <h3 id="dispatcher-visual-title">Citizen view</h3>
         </div>
         <label className="call-visual-panel__mode">
           <span>Display mode</span>
@@ -42,8 +45,29 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
         </label>
       </div>
 
-      {content ? (
-        <div className="call-visual-panel__content" aria-live="polite">
+      <div className="dispatcher-visual-panel__screen" aria-live="polite">
+        {displayedContent ? (
+          <>
+            <p className="call-visual-panel__instruction">{displayedContent.text}</p>
+            <VisualGuide
+              key={`${displayedContent.instructionId}:${displayedContent.mediaId}`}
+              media={displayedContent}
+              altText={displayedContent.text}
+            />
+            <p className="call-visual-panel__status">This visual is currently shown to the citizen.</p>
+          </>
+        ) : (
+          <p className="call-visual-panel__empty" role="status">
+            {roomStatus === "active"
+              ? "No visual is currently shown to the citizen."
+              : "Visuals are available while both participants are connected."}
+          </p>
+        )}
+      </div>
+
+      {content && !isDisplayed && (
+        <div className="dispatcher-visual-panel__proposal">
+          <p className="eyebrow">PENDING VISUAL</p>
           <p className="call-visual-panel__instruction">{content.text}</p>
           <VisualGuide
             key={`${content.instructionId}:${content.mediaId}`}
@@ -51,16 +75,11 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
             altText={content.text}
           />
           {mode === "automatic" ? (
-            <p className="call-visual-panel__status">
-              Automatic demo mode. The citizen receives this visual without
-              individual approval.
-            </p>
+            <p className="call-visual-panel__status">Automatic demo mode is active.</p>
           ) : isApproved ? (
-            <p className="call-visual-panel__status">Visual approved.</p>
+            <p className="call-visual-panel__status">Visual approved and being delivered.</p>
           ) : (
-            <p className="call-visual-panel__status">
-              Review the instruction and approve the visual before it is sent.
-            </p>
+            <p className="call-visual-panel__status">Review and approve this visual to show it to the citizen.</p>
           )}
           <div className="call-visual-panel__actions">
             {mode === "controlled" && !isApproved && (
@@ -73,21 +92,28 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
               </button>
             )}
             <button
-              className="end-button"
+              className="button button-quiet"
               onClick={cancel}
               disabled={!socket || Boolean(pendingAction)}
             >
-              {pendingAction === "cancel" ? "Cancelling..." : "Cancel visual"}
+              {pendingAction === "cancel" ? "Stopping..." : "Cancel proposal"}
             </button>
           </div>
         </div>
-      ) : (
-        <p className="call-visual-panel__empty" role="status">
-          {notice || (roomStatus === "active"
-            ? "A visual proposal will appear when a dispatcher instruction is recognized."
-            : "Visual proposals are available while both participants are connected.")}
-        </p>
       )}
+      {displayedContent && (
+        <div className="dispatcher-visual-panel__actions">
+          <button
+            className="button button-quiet"
+            type="button"
+            onClick={cancel}
+            disabled={!socket || Boolean(pendingAction)}
+          >
+            {pendingAction === "cancel" ? "Stopping..." : "Stop visual"}
+          </button>
+        </div>
+      )}
+      {!content && notice && <p className="call-visual-panel__status">{notice}</p>}
       {error && <p className="error-message" role="alert">{error}</p>}
     </section>
   );

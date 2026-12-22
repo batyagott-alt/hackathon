@@ -14,7 +14,15 @@ function getIceServerConfig() {
   }
 }
 
-function VoiceCall({ socket, sessionId, role, roomStatus }) {
+function VoiceCall({
+  socket,
+  sessionId,
+  role,
+  roomStatus,
+  variant = "default",
+  isEnding = false,
+  onEndCall
+}) {
   const sessionRef = useRef(null);
   const initialRoomStatus = useRef(roomStatus);
   const audioRef = useRef(null);
@@ -84,18 +92,138 @@ function VoiceCall({ socket, sessionId, role, roomStatus }) {
       setError("The voice connection is not ready yet.");
       return;
     }
+    requestRemotePlayback();
     await session.enableMicrophone();
+  }
+
+  function requestRemotePlayback() {
+    if (!audioRef.current) {
+      return;
+    }
+    audioRef.current.play().catch(() => {
+      setError(
+        variant === "citizen"
+          ? "Audio playback is blocked. Try again."
+          : "Browser blocked audio playback. Press Play in the audio controls."
+      );
+    });
   }
 
   function toggleMute() {
     const session = sessionRef.current;
     if (session) {
+      requestRemotePlayback();
       setMuted(session.toggleMute());
     }
   }
 
   function retryAudioStreaming() {
     sessionRef.current?.retryAudioStreaming();
+  }
+
+  if (variant === "dispatcher") {
+    const microphoneLabel = !microphoneEnabled
+      ? "Enable microphone"
+      : muted
+        ? "Unmute"
+        : "Mute";
+    const microphoneDisabled = !microphoneEnabled
+      && (!webRtcSupported || Boolean(iceConfig.error) || roomStatus !== "active");
+
+    return (
+      <section className="dispatcher-call__voice" aria-label="Voice call controls">
+        {remoteStream && (
+          <audio
+            ref={audioRef}
+            autoPlay
+            controls
+            playsInline
+            aria-label="Citizen audio"
+          />
+        )}
+        <span className={`dispatcher-call__voice-status${voiceStatus === "Voice connected" ? " is-connected" : ""}`}>
+          {voiceStatus}
+        </span>
+        <button
+          className="dispatcher-call__mute"
+          type="button"
+          onClick={() => microphoneEnabled ? toggleMute() : enableMicrophone()}
+          disabled={microphoneDisabled}
+        >
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="12" rx="3" stroke="currentColor" strokeWidth="1.7" />
+            <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+            {muted && microphoneEnabled && (
+              <path d="m4 4 16 16" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+            )}
+          </svg>
+          {microphoneLabel}
+        </button>
+        {error && <span className="dispatcher-call__voice-error" role="alert">{error}</span>}
+        {(iceConfig.error || !webRtcSupported) && (
+          <span className="dispatcher-call__voice-error" role="alert">
+            {iceConfig.error || "This browser does not support WebRTC voice calls."}
+          </span>
+        )}
+      </section>
+    );
+  }
+
+  if (variant === "citizen") {
+    const microphoneLabel = !microphoneEnabled
+      ? "Enable microphone"
+      : muted
+        ? "Unmute"
+        : "Mute";
+    const microphoneDisabled = !microphoneEnabled
+      && (!webRtcSupported || Boolean(iceConfig.error) || roomStatus !== "active");
+
+    return (
+      <section className="citizen-call__controls" aria-label="Call controls">
+        {remoteStream && (
+          <audio
+            ref={audioRef}
+            autoPlay
+            playsInline
+            aria-label="Dispatcher audio"
+          />
+        )}
+        <button
+          className="citizen-call__control citizen-call__control--mute"
+          type="button"
+          onClick={() => microphoneEnabled ? toggleMute() : enableMicrophone()}
+          disabled={microphoneDisabled}
+          aria-label={microphoneLabel}
+        >
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="12" rx="3" stroke="currentColor" strokeWidth="1.7" />
+            <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+            {muted && microphoneEnabled && (
+              <path d="m4 4 16 16" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+            )}
+          </svg>
+          <span>{microphoneLabel}</span>
+        </button>
+        <button
+          className="citizen-call__control citizen-call__control--end"
+          type="button"
+          onClick={onEndCall}
+          disabled={!socket || isEnding}
+          aria-label="End call"
+        >
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4.6 14.5c4.4-3.1 10.4-3.1 14.8 0l1.2.9a1.6 1.6 0 0 1 .5 2l-1 2a1.6 1.6 0 0 1-1.8.8l-3.4-.8a1.6 1.6 0 0 1-1.2-1.5v-1a10 10 0 0 0-3.4 0v1a1.6 1.6 0 0 1-1.2 1.5l-3.4.8a1.6 1.6 0 0 1-1.8-.8l-1-2a1.6 1.6 0 0 1 .5-2l1.2-.9Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+          </svg>
+          <span>{isEnding ? "Ending…" : "End call"}</span>
+        </button>
+        {(error || iceConfig.error || !webRtcSupported) && (
+          <p className="citizen-call__audio-error" role="alert">
+            {error
+              || "Audio is unavailable right now."}
+          </p>
+        )}
+      </section>
+    );
   }
 
   return (
@@ -111,7 +239,13 @@ function VoiceCall({ socket, sessionId, role, roomStatus }) {
       </div>
 
       {remoteStream && (
-        <audio ref={audioRef} autoPlay controls playsInline aria-label="Other participant audio" />
+        <audio
+          ref={audioRef}
+          autoPlay
+          controls
+          playsInline
+          aria-label="Other participant audio"
+        />
       )}
 
       {!microphoneEnabled ? (

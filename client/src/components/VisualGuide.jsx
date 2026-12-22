@@ -27,13 +27,13 @@ function VisualGuide({ media, altText }) {
   const accessibleName =
     typeof altText === "string" && altText.trim()
       ? altText.trim()
-      : "המחשה חזותית";
+      : "Visual assistance";
 
   return (
     <div className="visual-guide__canvas">
       {mediaFailed ? (
         <p className="visual-guide__media-error" role="alert">
-          קובץ ההמחשה אינו זמין כרגע.
+          The visual is currently unavailable.
         </p>
       ) : media.mediaType === "video" ? (
         <video

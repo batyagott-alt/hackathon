@@ -1,9 +1,10 @@
 import CitizenPage from "./pages/CitizenPage.jsx";
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
-import CitizenCallVisual from "./components/CitizenCallVisual.jsx";
+import CitizenCallScreen from "./components/CitizenCallScreen.jsx";
 import CallTranscriptPanels from "./components/CallTranscriptPanels.jsx";
 import DispatcherVisualPanel from "./components/DispatcherVisualPanel.jsx";
+import DispatcherCallScreen from "./components/DispatcherCallScreen.jsx";
 import VoiceCall from "./components/VoiceCall.jsx";
 import "./App.css";
 
@@ -128,24 +129,68 @@ function App() {
   }
 
   return (
-    <main className="app-shell">
-      <header className="app-header">
-        <span className="brand-mark" aria-hidden="true">L</span>
-        <div>
-          <p className="eyebrow">LIVEAID</p>
-          <h1>Call management</h1>
-        </div>
-      </header>
+    connectionInfo?.role === "citizen" ? (
+      <CitizenCallScreen
+        socket={socket}
+        room={room}
+        status={status}
+        error={error}
+        isEnding={isEnding}
+        onEndCall={endCall}
+      />
+    ) : connectionInfo?.role === "dispatcher" && room ? (
+      <DispatcherCallScreen
+        socket={socket}
+        room={room}
+        status={status}
+        error={error}
+        isEnding={isEnding}
+        joinUrl={joinUrl}
+        onEndCall={endCall}
+      />
+    ) : <main className={`app-shell${connectionInfo ? "" : " app-shell--landing"}`}>
+      {!connectionInfo ? (
+        <header className="app-header app-header--landing">
+          <div className="landing-brand" aria-label="LiveAid" dir="ltr">
+            <span className="landing-brand__icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none">
+                <path
+                  d="M3.5 16h6l3.2-7.5 5.2 15 3.2-7.5h7.4"
+                  stroke="currentColor"
+                  strokeWidth="1.45"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+            <span>liveaid.</span>
+          </div>
+          <h1>Call Management</h1>
+        </header>
+      ) : (
+        <header className="app-header">
+          <span className="brand-mark" aria-hidden="true">L</span>
+          <div>
+            <p className="eyebrow">LIVEAID</p>
+            <h1>Call management</h1>
+          </div>
+        </header>
+      )}
 
       {!connectionInfo ? (
-        <section className="panel create-panel">
+        <section className="panel create-panel landing-create-panel">
           <p className="eyebrow">DISPATCHER</p>
           <h2>Start a new call</h2>
-          <p>Create a secure room and share its private join link with a citizen.</p>
-          <button className="primary-button" onClick={createRoom} disabled={status === "Creating room..."}>
+          <button
+            className="primary-button landing-create-button"
+            onClick={createRoom}
+            disabled={status === "Creating room..."}
+          >
             {status === "Creating room..." ? "Creating..." : "Create call"}
           </button>
-          <p className="status-line">Status: <strong>{status}</strong></p>
+          {status !== "Ready" && (
+            <p className="status-line">Status: <strong>{status}</strong></p>
+          )}
           {error && <p className="error-message" role="alert">{error}</p>}
         </section>
       ) : (
@@ -205,16 +250,7 @@ function App() {
               />
             )}
           {socket && room && room.status !== "ended" &&
-            connectionInfo.role === "citizen" && (
-              <CitizenCallVisual
-                key={`${room.sessionId}:${socket.id || "socket"}`}
-                socket={socket}
-                sessionId={room.sessionId}
-                roomStatus={room.status}
-              />
-            )}
-          {socket && room && room.status !== "ended" &&
-            ["dispatcher", "citizen"].includes(connectionInfo.role) && (
+            connectionInfo.role === "dispatcher" && (
               <CallTranscriptPanels
                 key={`${room.sessionId}:${connectionInfo.role}`}
                 socket={socket}
@@ -231,7 +267,9 @@ function App() {
           {error && <p className="error-message" role="alert">{error}</p>}
         </section>
       )}
-      <footer>Calls are held in server memory and are cleared when the server restarts.</footer>
+      {connectionInfo && (
+        <footer>Calls are held in server memory and are cleared when the server restarts.</footer>
+      )}
     </main>
   );
 }

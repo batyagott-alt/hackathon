@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getTranscriptKey } from '../services/transcriptState.js'
 import { getTranslationDisplayStatus } from '../services/translationDisplayStatus.js'
 
@@ -125,6 +125,7 @@ function TranscriptPanel({
   onCancelInstruction
 }) {
   const [copyError, setCopyError] = useState('')
+  const transcriptListRef = useRef(null)
   const finalText = useMemo(() => transcripts
     .filter((item) => item.isFinal)
     .map((item) => item.originalText || item.text)
@@ -140,6 +141,15 @@ function TranscriptPanel({
     }
     return association
   }, [instructions])
+
+  useEffect(() => {
+    const transcriptList = transcriptListRef.current
+    if (!transcriptList) return
+    transcriptList.scrollTo({
+      top: transcriptList.scrollHeight,
+      behavior: 'smooth'
+    })
+  }, [transcripts, translations, instructions])
 
   const copyTranscript = useCallback(async () => {
     if (!finalText) return
@@ -168,7 +178,7 @@ function TranscriptPanel({
         </div>
       </div>
       {copyError && <p className="copy-error" role="status">{copyError}</p>}
-      <div className="transcript-list" aria-live="polite">
+      <div className="transcript-list" ref={transcriptListRef} aria-live="polite">
         {transcripts.length === 0 ? (
           <div className="transcript-empty">
             <span className="empty-wave" aria-hidden="true">〰</span>

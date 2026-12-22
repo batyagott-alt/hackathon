@@ -11,6 +11,7 @@ const modes = new Set(["automatic", "controlled"]);
 
 export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
   const [content, setContent] = useState(null);
+  const [displayedContent, setDisplayedContent] = useState(null);
   const [mode, setModeState] = useState("controlled");
   const [approvedInstructionId, setApprovedInstructionId] = useState(null);
   const [pendingAction, setPendingAction] = useState("");
@@ -18,6 +19,7 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
   const [notice, setNotice] = useState("");
   const contentRef = useRef(null);
   const modeRef = useRef("controlled");
+  const confirmedModeRef = useRef(null);
   const sessionIdRef = useRef(sessionId);
 
   const updateContent = useCallback((nextContent) => {
@@ -48,11 +50,15 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
         !modes.has(response.mode)
       ) {
         if (sessionIdRef.current === sessionId && response?.ok === false) {
-          setError(response.error?.message || "לא ניתן לקבל את מצב ההמחשה.");
+          setError(response.error?.message || "The visual display mode could not be loaded.");
         }
         return;
       }
       updateMode(response.mode);
+      confirmedModeRef.current = response.mode;
+      if (response.mode === "automatic" && contentRef.current) {
+        setDisplayedContent(contentRef.current);
+      }
     });
   }, [role, sessionId, socket, updateMode]);
 
@@ -66,11 +72,15 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
       onProposal: (nextContent) => {
         updateContent(nextContent);
         setApprovedInstructionId(null);
+        setDisplayedContent(
+          confirmedModeRef.current === "automatic" ? nextContent : null
+        );
         setNotice("");
       },
       onDisplay: updateContent,
       onClear: (payload) => {
         updateContent(null);
+        setDisplayedContent(null);
         setPendingAction("");
         setNotice(
           payload?.reason === "visual:no-match"
@@ -109,11 +119,17 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
         response.sessionId !== sessionId ||
         !modes.has(response.mode)
       ) {
-        setError(response?.error?.message || "לא ניתן לשנות את מצב ההמחשה.");
+        setError(response?.error?.message || "The visual display mode could not be changed.");
         refreshMode();
         return;
       }
       updateMode(response.mode);
+      confirmedModeRef.current = response.mode;
+      if (response.mode === "controlled") {
+        setDisplayedContent(null);
+      } else if (contentRef.current) {
+        setDisplayedContent(contentRef.current);
+      }
     });
   }, [refreshMode, role, sessionId, socket, updateMode]);
 
@@ -135,11 +151,12 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
         response.sessionId !== sessionId ||
         response.instructionId !== instructionId
       ) {
-        setError(response?.error?.message || "לא ניתן לאשר את ההמחשה.");
+        setError(response?.error?.message || "The visual could not be approved.");
         return;
       }
       if (contentRef.current?.instructionId === instructionId) {
         setApprovedInstructionId(instructionId);
+        setDisplayedContent(contentRef.current);
       }
     });
   }, [role, sessionId, socket]);
@@ -162,11 +179,12 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
         response.sessionId !== sessionId ||
         response.instructionId !== instructionId
       ) {
-        setError(response?.error?.message || "לא ניתן לבטל את ההמחשה.");
+        setError(response?.error?.message || "The visual could not be stopped.");
         return;
       }
       if (contentRef.current?.instructionId === instructionId) {
         updateContent(null);
+        setDisplayedContent(null);
       }
     });
   }, [role, sessionId, socket, updateContent]);
@@ -176,6 +194,7 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
     approvedInstructionId,
     cancel,
     content: roomStatus === "active" ? content : null,
+    displayedContent: roomStatus === "active" ? displayedContent : null,
     error,
     mode,
     notice,
