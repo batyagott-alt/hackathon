@@ -158,8 +158,7 @@ export function useLiveAidSession(speaker, sessionId) {
         })
       }
     }
-    const handleDisconnect = () => {
-      setConnectionState('disconnected')
+    const releaseCurrentRecording = () => {
       const recording = recordingRef.current
       if (!recording) return
       recordingRef.current = null
@@ -168,6 +167,14 @@ export function useLiveAidSession(speaker, sessionId) {
         setPreviewError(error.message || 'The microphone audio context could not be released.')
       })
     }
+    const handleDisconnect = () => {
+      setConnectionState('disconnected')
+      releaseCurrentRecording()
+    }
+    const handleStreamStop = ({ streamId }) => {
+      if (streamId === recordingRef.current?.streamId) releaseCurrentRecording()
+    }
+    ownedSocket.on('audio:stopped', handleStreamStop)
     const handleConnectError = () => {
       setConnectionState('disconnected')
       setPreviewError('Cannot reach the local LiveAid preview server. Start it and reconnect.')
@@ -178,6 +185,7 @@ export function useLiveAidSession(speaker, sessionId) {
 
     return () => {
       ownedSocket.off('connect', handleConnect)
+      ownedSocket.off('audio:stopped', handleStreamStop)
       ownedSocket.off('disconnect', handleDisconnect)
       ownedSocket.off('connect_error', handleConnectError)
       socketStore.setSocket(null)
@@ -258,7 +266,7 @@ export function useLiveAidSession(speaker, sessionId) {
       mute = context.createGain()
       mute.gain.value = 0
       startRequested = true
-      await emitWithAcknowledgement(currentSocket, 'audio:start', { sessionId, speaker })
+      const { streamId } = await emitWithAcknowledgement(currentSocket, 'audio:start', { sessionId, speaker })
       if (!currentSocket.connected) {
         throw new Error('The preview connection closed while starting the microphone.')
       }
@@ -290,6 +298,7 @@ export function useLiveAidSession(speaker, sessionId) {
       processor.connect(mute)
       mute.connect(context.destination)
       recordingRef.current = {
+        streamId,
         stream,
         context,
         source,

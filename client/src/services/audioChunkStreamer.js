@@ -32,6 +32,7 @@ export class AudioChunkStreamer {
     this.active = false;
     this.stopped = false;
     this.stopPromise = null;
+    this.cancelStartHandshake = null;
   }
 
   async start() {
@@ -52,6 +53,11 @@ export class AudioChunkStreamer {
       }
 
       this.context = new AudioContextConstructor({ latencyHint: "interactive" });
+      this.context.onstatechange = () => {
+        if (!this.stopped && this.context.state !== "running") {
+          console.warn("[STT] microphone processing", this.speaker, this.context.state);
+        }
+      };
       if (!this.context.audioWorklet) {
         throw new Error("This browser does not support AudioWorklet.");
       }
@@ -82,11 +88,9 @@ export class AudioChunkStreamer {
       this.silenceGain.gain.value = 0;
 
       this.assertCanStart();
-      this.socket.emit("audio:start", {
-        sessionId: this.sessionId,
-        speaker: this.speaker
-      });
       this.started = true;
+      await this.openTranscriptionStream();
+      this.assertCanStart();
       this.active = true;
       this.sourceNode.connect(this.workletNode);
       this.workletNode.connect(this.silenceGain);
@@ -94,6 +98,9 @@ export class AudioChunkStreamer {
       this.onStatus(this.muted ? "Muted - sending silence" : "Sending audio to server");
       return true;
     } catch (error) {
+      if (error.code === "TRANSCRIPTION_START_REJECTED") {
+        this.started = false;
+      }
       const wasStopped = this.stopped || !this.socket.connected;
       await this.stop(this.started && this.socket.connected);
       if (wasStopped) {
@@ -101,6 +108,50 @@ export class AudioChunkStreamer {
       }
       throw error;
     }
+  }
+
+  openTranscriptionStream() {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.socket.off?.("disconnect", onDisconnect);
+        this.cancelStartHandshake = null;
+        if (error) reject(error);
+        else resolve();
+      };
+      const onDisconnect = () => finish(new Error("Socket disconnected while starting audio."));
+      const timer = setTimeout(
+        () => finish(new Error("Timed out opening the transcription stream.")),
+        10000
+      );
+      this.cancelStartHandshake = () => finish(new Error("Audio start was cancelled."));
+      this.socket.on?.("disconnect", onDisconnect);
+      try {
+        this.socket.emit("audio:start", {
+          sessionId: this.sessionId,
+          speaker: this.speaker
+        }, (response) => {
+          if (response?.ok) {
+            if (!this.stopped && response.streamId) {
+              this.handleStreamStop = ({ streamId }) => {
+                if (streamId === response.streamId) void this.stop(false);
+              };
+              this.socket.on?.("audio:stopped", this.handleStreamStop);
+            }
+            finish();
+          } else {
+            const error = new Error(response?.message || "The server rejected audio start.");
+            error.code = "TRANSCRIPTION_START_REJECTED";
+            finish(error);
+          }
+        });
+      } catch (error) {
+        finish(error);
+      }
+    });
   }
 
   assertCanStart() {
@@ -127,15 +178,11 @@ export class AudioChunkStreamer {
     const sequence = this.sequence;
     this.sequence += 1;
     const audio = this.muted ? new ArrayBuffer(CHUNK_BYTES) : message.audio;
-    this.socket.volatile.emit("audio:chunk", {
+    this.socket.emit("audio:chunk", {
       sessionId: this.sessionId,
       speaker: this.speaker,
       sequence,
       audio
-    });
-    this.workletNode.port.postMessage({
-      type: "chunk-consumed",
-      sequence
     });
   }
 
@@ -156,7 +203,9 @@ export class AudioChunkStreamer {
     }
 
     this.stopped = true;
+    if (this.handleStreamStop) this.socket.off?.("audio:stopped", this.handleStreamStop);
     this.active = false;
+    this.cancelStartHandshake?.();
     if (sendEnd && this.started && this.socket.connected) {
       this.socket.emit("audio:end", {
         sessionId: this.sessionId,

@@ -75,10 +75,26 @@ class FakeSocket {
     };
   }
 
-  emit(event, payload) {
+  emit(event, payload, callback) {
     this.events.push({ event, payload });
+    if (event === "audio:start") callback?.({ ok: true, streamId: "current" });
   }
 }
+
+test("only a matching server stop halts transmission without echoing audio:end", async () => {
+  const { socket, streamer } = createStreamer();
+  const listeners = new Map();
+  socket.on = (name, fn) => listeners.set(name, fn);
+  socket.off = (name) => listeners.delete(name);
+  await streamer.start();
+  listeners.get("audio:stopped")({ streamId: "previous" });
+  assert.equal(streamer.stopped, false);
+  listeners.get("audio:stopped")({ streamId: "current" });
+  await streamer.stopPromise;
+  assert.equal(streamer.stopped, true);
+  assert.equal(listeners.has("audio:stopped"), false);
+  assert.equal(socket.events.some(({ event }) => event === "audio:end"), false);
+});
 
 function createStreamer({ muted = false } = {}) {
   const socket = new FakeSocket();
@@ -126,10 +142,9 @@ test("sends raw binary PCM in speaker-scoped chunks and closes without sending s
   assert.equal(socket.events[1].payload.speaker, "dispatcher");
   assert.ok(socket.events[1].payload.audio instanceof ArrayBuffer);
   assert.equal(socket.events[1].payload.audio.byteLength, 3200);
-  assert.deepEqual(streamer.workletNode.port.messages[0], {
-    type: "chunk-consumed",
-    sequence: 0
-  });
+  assert.equal(socket.events[2].event, "audio:chunk");
+  assert.equal(socket.events[2].payload.sequence, 1);
+  assert.equal(streamer.workletNode.port.messages.length, 0);
 
   await streamer.stop();
   const eventsAfterStop = socket.events.length;
@@ -164,4 +179,34 @@ test("sends all-zero PCM while muted and does not queue chunks when disconnected
   assert.equal(socket.events.filter((event) => event.event === "audio:chunk").length, 1);
   await streamer.stop(false);
   assert.equal(socket.events.at(-1).event, "audio:chunk");
+});
+
+test("waits for server acknowledgement before connecting the microphone graph", async () => {
+  const { streamer, socket } = createStreamer();
+  let acknowledge;
+  socket.emit = (event, payload, callback) => {
+    socket.events.push({ event, payload });
+    if (event === "audio:start") acknowledge = callback;
+  };
+  const starting = streamer.start();
+  while (!acknowledge) await new Promise((resolve) => setTimeout(resolve, 1));
+  assert.equal(socket.events[0].event, "audio:start");
+  assert.equal(streamer.active, false);
+  assert.equal(streamer.sourceNode.connectedTo, undefined);
+  acknowledge({ ok: true });
+  assert.equal(await starting, true);
+  assert.equal(streamer.active, true);
+  await streamer.stop();
+});
+
+test("a rejected audio start closes the graph and reports the server error", async () => {
+  const { streamer, socket } = createStreamer();
+  socket.emit = (event, payload, callback) => {
+    socket.events.push({ event, payload });
+    if (event === "audio:start") callback({ ok: false, message: "Not authorized" });
+  };
+  await assert.rejects(streamer.start(), /Not authorized/);
+  assert.equal(streamer.active, false);
+  assert.equal(streamer.context.closed, true);
+  assert.equal(socket.events.some(({ event }) => event === "audio:end"), false);
 });

@@ -259,7 +259,14 @@ export class VoiceCallSession {
       speaker: this.role,
       muted: this.muted,
       workletUrl: this.audioWorkletUrl,
-      onStatus: this.onAudioStatus,
+      onStatus: (status) => {
+        if (streamer.stopped && this.audioStreamer === streamer) {
+          this.audioStreamer = null;
+          this.onAudioStatus("Audio processing unavailable");
+          return;
+        }
+        this.onAudioStatus(status);
+      },
       onError: this.onError
     });
     this.audioStreamer = streamer;

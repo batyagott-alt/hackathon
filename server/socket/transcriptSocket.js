@@ -501,6 +501,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
 
   ensureTranslationPipeline(io);
   let stream = null;
+  let streamEnded = false;
   let disconnected = false;
   const unsubscribeTranscript = transcriptionService.subscribeTranscripts(
     (transcript) => socket.emit("transcript:update", transcript),
@@ -535,6 +536,8 @@ function registerTranscriptSocket(io, socket, options = {}) {
         && stream
         && event.streamId === stream.streamId
       ) {
+        if (!stream.closing) socket.emit("audio:stopped", { streamId: stream.streamId });
+        streamEnded = true;
         stream = null;
       }
     })
@@ -544,6 +547,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
     emitError(socket, "transcript:error", error, "INVALID_AUDIO", message);
     if (stream && !stream.closing) {
       stream.closing = true;
+      socket.emit("audio:stopped", { streamId: stream.streamId });
       void transcriptionService.endStream(
         context.sessionId,
         context.speaker,
@@ -636,6 +640,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
 
   let streamStarting = false;
   socket.on("audio:start", async (payload, callback) => {
+    if (process.env.DEEPGRAM_TRACE === "true") console.info("[STT] audio:start", context.speaker, Date.now());
     if (
       !payload
       || payload.sessionId !== context.sessionId
@@ -675,6 +680,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
         nextSequence: 0,
         closing: false
       };
+      streamEnded = false;
       acknowledge(callback, {
         ok: true,
         sessionId: context.sessionId,
@@ -691,6 +697,8 @@ function registerTranscriptSocket(io, socket, options = {}) {
   });
 
   socket.on("audio:chunk", (payload) => {
+    // Frames already in transit must not overwrite the original stream error.
+    if (streamEnded || stream?.closing) return;
     if (
       !payload
       || payload.sessionId !== context.sessionId
@@ -754,6 +762,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
         endingStream.streamId
       );
       if (stream === endingStream) {
+        streamEnded = true;
         stream = null;
       }
       acknowledge(callback, { ok: true, ...result });
@@ -1029,7 +1038,8 @@ function registerTranscriptSocket(io, socket, options = {}) {
     }
   });
 
-  socket.on("disconnect", () => {
+  socket.on("disconnect", (reason) => {
+    if (process.env.DEEPGRAM_TRACE === "true") console.info("[STT] socket disconnected", context.speaker, reason, Date.now());
     disconnected = true;
     unsubscribeTranscript();
     for (const unsubscribe of unsubscribers) {
