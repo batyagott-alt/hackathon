@@ -84,6 +84,10 @@ test("client opens the authenticated server stream before sending sequential PCM
       client.once("connect", resolve);
       client.once("connect_error", reject);
     });
+    const settings = await client.timeout(1500).emitWithAck("transcription:settings");
+    assert.equal(settings.language, (process.env.DEEPGRAM_TRANSCRIPTION_LANGUAGE || "multi").trim());
+    assert.equal(settings.hintsEnabled, settings.language === "multi" && process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED === "true");
+    assert.ok(settings.codes.includes("he") && settings.codes.includes("en"));
     streamer = new AudioChunkStreamer({
       stream: {}, socket: client, sessionId: "audio-transport-test", speaker: "dispatcher",
       workletUrl: "/worklets/pcm16kProcessor.js", onStatus() {}, onError(error) {

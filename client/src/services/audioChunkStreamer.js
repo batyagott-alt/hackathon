@@ -21,6 +21,7 @@ export class AudioChunkStreamer {
     muted,
     workletUrl,
     onStatus,
+    onTransportNotice = () => {},
     onError,
     AudioContextClass,
     AudioWorkletNodeClass,
@@ -36,6 +37,15 @@ export class AudioChunkStreamer {
     this.muted = Boolean(muted);
     this.workletUrl = workletUrl;
     this.onStatus = onStatus;
+    this.onTransportNotice = onTransportNotice;
+    this.slow = false;
+    this.retryNotice = "";
+    this.handleConnection = (event) => {
+      if (!this.streamId || event.streamId !== this.streamId || this.stopping) return;
+      this.retryNotice = event.state === "reconnecting"
+        ? `Reconnecting transcription (${event.attempt}/${event.limit})` : "";
+      this.reportTransport();
+    };
     this.onError = onError;
     this.AudioContextClass = AudioContextClass;
     this.AudioWorkletNodeClass = AudioWorkletNodeClass;
@@ -105,6 +115,7 @@ export class AudioChunkStreamer {
 
     this.socket.on("disconnect", this.handleDisconnect);
     this.socket.on("audio:stopped", this.handleServerStop);
+    this.socket.on("transcription:connection", this.handleConnection);
     try {
       const AudioContextConstructor =
         this.AudioContextClass || globalThis.AudioContext;
@@ -194,6 +205,7 @@ export class AudioChunkStreamer {
       this.stopped = true;
       this.socket.off("disconnect", this.handleDisconnect);
       this.socket.off("audio:stopped", this.handleServerStop);
+      this.socket.off("transcription:connection", this.handleConnection);
       this.onStatus("Audio processing unavailable");
       throw error;
     }
@@ -293,6 +305,10 @@ export class AudioChunkStreamer {
     this.pumpQueue();
   }
 
+  reportTransport() {
+    this.onTransportNotice(this.retryNotice || (this.slow ? "Slow connection — transcription delayed" : ""));
+  }
+
   pumpQueue() {
     if (this.stopped || !this.active || !this.socket.connected) return;
     while (this.chunkQueue.length > 0 && this.isTransportWritable()) {
@@ -313,6 +329,12 @@ export class AudioChunkStreamer {
       if (transport && transport.writable === false) {
         this.transportBusy = true;
       }
+    }
+    // Three 100 ms chunks waiting in the browser. This only affects the UI.
+    const slow = this.chunkQueue.length >= 3;
+    if (slow !== this.slow) {
+      this.slow = slow;
+      this.reportTransport();
     }
     this.resolveIdleWaiters();
   }
@@ -468,6 +490,8 @@ export class AudioChunkStreamer {
     this.detachTransport();
     this.socket.off("disconnect", this.handleDisconnect);
     this.socket.off("audio:stopped", this.handleServerStop);
+    this.socket.off("transcription:connection", this.handleConnection);
+    this.onTransportNotice("");
     await this.releaseAudioGraph();
     this.onStatus("Audio transmission stopped");
   }

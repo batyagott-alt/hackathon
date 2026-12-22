@@ -787,6 +787,7 @@ function createLanguageService(options = {}) {
 }
 
 module.exports = {
+  transcriptionLanguageCodes: Object.freeze([...TRANSCRIPTION_LANGUAGE_CODES]),
   DEFAULT_STABILIZATION,
   createLanguageService,
   normalizeLanguageCode,

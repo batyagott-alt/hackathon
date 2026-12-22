@@ -90,7 +90,9 @@ test("connection resets preserve queued PCM and stop after three retries", (t) =
   });
   const errors = [];
   const closed = [];
+  const states = [];
   const first = deepgramService.createTranscriptionConnection("retry", "citizen", {
+    onConnectionState: state => states.push(state),
     onTranscript() {},
     onError: error => errors.push(error),
     onClose: details => closed.push(details)
@@ -110,6 +112,7 @@ test("connection resets preserve queued PCM and stop after three retries", (t) =
   reset(sockets.at(-1));
   assert.equal(errors.length, 0);
   assert.equal(closed.length, 0);
+  assert.deepEqual(states.map(s => s.attempt || s.state), [1, "connected", 2, 3]);
   reset(sockets.at(-1));
   assert.equal(errors.length, 1);
   assert.equal(closed.length, 1);

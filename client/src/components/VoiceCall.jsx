@@ -31,6 +31,7 @@ function VoiceCall({
   const [microphoneEnabled, setMicrophoneEnabled] = useState(false);
   const [muted, setMuted] = useState(false);
   const [audioStatus, setAudioStatus] = useState("Not sending");
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const iceConfig = useMemo(getIceServerConfig, []);
   const audioWorkletUrl = `${import.meta.env.BASE_URL}worklets/pcm16kProcessor.js`;
@@ -54,6 +55,7 @@ function VoiceCall({
         audioWorkletUrl,
         onStatus: setVoiceStatus,
         onAudioStatus: setAudioStatus,
+        onTransportNotice: setNotice,
         onError: setError,
         onMicrophoneChange: (enabled, isMuted) => {
           setMicrophoneEnabled(enabled);
@@ -121,6 +123,14 @@ function VoiceCall({
     sessionRef.current?.retryAudioStreaming();
   }
 
+  const unavailable = audioStatus === "Audio processing unavailable" && microphoneEnabled;
+  const feedback = unavailable || notice ? (
+    <span className="transcription-notice" role="status">
+      {unavailable ? "Transcription unavailable" : notice}
+      {unavailable && <button type="button" onClick={retryAudioStreaming}>Retry transcription</button>}
+    </span>
+  ) : null;
+
   if (variant === "dispatcher") {
     const microphoneLabel = !microphoneEnabled
       ? "Enable microphone"
@@ -132,6 +142,7 @@ function VoiceCall({
 
     return (
       <section className="dispatcher-call__voice" aria-label="Voice call controls">
+        {feedback}
         {remoteStream && (
           <audio
             ref={audioRef}
@@ -180,6 +191,7 @@ function VoiceCall({
 
     return (
       <section className="citizen-call__controls" aria-label="Call controls">
+        {feedback}
         {remoteStream && (
           <audio
             ref={audioRef}
@@ -272,11 +284,7 @@ function VoiceCall({
       <p className={`audio-transmission-status ${audioStatus === "Sending audio to server" ? "sending" : ""}`}>
         Audio transmission: <strong>{audioStatus}</strong>
       </p>
-      {audioStatus === "Audio processing unavailable" && microphoneEnabled && (
-        <button className="voice-control-button" onClick={retryAudioStreaming}>
-          Retry Audio Stream
-        </button>
-      )}
+      {feedback}
       {!webRtcSupported && (
         <p className="voice-error" role="alert">This browser does not support WebRTC voice calls.</p>
       )}

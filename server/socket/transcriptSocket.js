@@ -1,6 +1,7 @@
 "use strict";
 
 const { transcriptionService } = require("../services/transcriptionService");
+const { transcriptionLanguageCodes } = require("../services/languageService");
 const { translationService } = require("../services/translationService");
 const { ttsService } = require("../services/ttsService");
 const { instructionTtsService } = require("../services/instructionTtsService");
@@ -508,6 +509,11 @@ function registerTranscriptSocket(io, socket, options = {}) {
     { sessionId: context.sessionId }
   );
   const unsubscribers = [
+    transcriptionService.on("stream:connection", (event) => {
+      if (event.sessionId === context.sessionId && event.speaker === context.speaker) {
+        socket.emit("transcription:connection", event);
+      }
+    }),
     transcriptionService.on("routing:update", (update) => {
       if (update.sessionId === context.sessionId) {
         socket.emit("transcript:update", update);
@@ -563,6 +569,15 @@ function registerTranscriptSocket(io, socket, options = {}) {
       });
     }
   }
+
+  socket.on("transcription:settings", (callback) => {
+    const language = (process.env.DEEPGRAM_TRANSCRIPTION_LANGUAGE || "multi").trim();
+    acknowledge(callback, {
+      language,
+      hintsEnabled: language === "multi" && process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED === "true",
+      codes: transcriptionLanguageCodes
+    });
+  });
 
   socket.on("language:profile", (payload, callback) => {
     if (isSessionEnded(context.sessionId)) {

@@ -1,4 +1,9 @@
+import { useEffect, useState } from "react";
+
+const names = new Intl.DisplayNames(["en"], { type: "language" });
+
 export default function LanguageProfilePanel({
+  socket,
   speaker,
   profile,
   languageState,
@@ -6,6 +11,34 @@ export default function LanguageProfilePanel({
   onProfileChange,
   onOverride
 }) {
+  const [settings, setSettings] = useState(null);
+  const [activeHints, setActiveHints] = useState(null);
+  useEffect(() => {
+    if (!socket) return;
+    let mounted = true;
+    const reset = () => { setSettings(null); setActiveHints(null); };
+    const load = () => {
+      const id = socket.id;
+      socket.emit("transcription:settings", (data) => {
+        if (mounted && socket.id === id) setSettings(data);
+      });
+    };
+    const connection = (data) => setActiveHints(data.hints ?? null);
+    const clearHints = () => setActiveHints(null);
+    socket.on("connect", load);
+    socket.on("disconnect", reset);
+    socket.on("transcription:connection", connection);
+    socket.on("audio:stopped", clearHints);
+    if (socket.connected) load();
+    return () => {
+      mounted = false;
+      socket.off("connect", load);
+      socket.off("disconnect", reset);
+      socket.off("transcription:connection", connection);
+      socket.off("audio:stopped", clearHints);
+    };
+  }, [socket]);
+  const fixed = settings && settings.language !== "multi";
   const supported =
     profile.supportedLanguages.join(", ");
 
@@ -32,14 +65,9 @@ export default function LanguageProfilePanel({
       )
       .filter(Boolean);
 
-    const transcriptionLanguages = String(
-      formData.get("transcriptionLanguages") || ""
-    )
-      .split(",")
-      .map((language) =>
-        language.trim().toLowerCase()
-      )
-      .filter(Boolean);
+    const transcriptionLanguages = settings?.codes
+      ? formData.getAll("transcriptionLanguages")
+      : profile.transcriptionLanguages || [];
 
     onProfileChange({
       primaryLanguage,
@@ -71,6 +99,14 @@ export default function LanguageProfilePanel({
         </span>
       </div>
 
+      {fixed && <p role="status">Fixed transcription language for both speakers: <strong>{settings.language}</strong></p>}
+      {speaker === "dispatcher" && <p className="muted-copy" role="status">
+        {!settings ? "Checking transcription settings…" : fixed ? "Language hints are off in fixed mode."
+          : !settings.hintsEnabled ? "Automatic detection. The server has language hints turned off."
+          : activeHints?.length ? `Active speech hints: ${activeHints.join(", ")}. Changes apply to the next stream.`
+          : activeHints ? "Automatic detection without hints. Changes apply to the next stream."
+          : "Hints enabled. The next stream uses the selected languages, or automatic detection if empty."}
+      </p>}
       {speaker === "dispatcher" ? (
         <form
           className="profile-form"
@@ -108,16 +144,19 @@ export default function LanguageProfilePanel({
           <label>
             Spoken languages for transcription
 
-            <input
+            <select multiple size={4} style={{ height: "6rem" }}
               name="transcriptionLanguages"
-              defaultValue={transcriptionLanguages}
-              placeholder="en, he"
-            />
+              key={settings?.codes?.length || 0}
+              disabled={!settings?.codes}
+              defaultValue={profile.transcriptionLanguages || []}
+            >
+              {settings?.codes?.map(code => (
+                <option key={code} value={code}>{names.of(code)} ({code})</option>
+              ))}
+            </select>
 
             <small>
-              Enter language codes separated by
-              commas. Leave empty for automatic
-              detection.
+              Ctrl or ⌘ to select or clear languages. Leave empty for automatic detection.
             </small>
           </label>
 
@@ -130,7 +169,7 @@ export default function LanguageProfilePanel({
         </form>
       ) : (
         <p className="muted-copy">
-          Citizen language is detected automatically.
+          {fixed ? "Automatic language detection is off." : "Citizen language is detected automatically."}
         </p>
       )}
 

@@ -406,6 +406,7 @@ function createTranscriptionConnection(
   trace(connection, "requested");
 
   connection.listeners.open = () => {
+    invokeCallback(callbacks.onConnectionState, { state: "connected", hints: query.getAll("language_hint") });
     trace(connection, "open", { queuedBytes: connection.bufferedAudioBytes });
     connection.lastAudioAt = Date.now();
     connection.keepAlive = setInterval(() => {
@@ -454,6 +455,7 @@ function createTranscriptionConnection(
     if (unexpected && transient && !connection.errorReported && retries < 3) {
       retryReset = false;
       retries += 1;
+      invokeCallback(callbacks.onConnectionState, { state: "reconnecting", attempt: retries, limit: 3 });
       console.warn(`Deepgram disconnected (${speaker}, code ${code}), retry ${retries}/3`);
       for (const [event, listener] of Object.entries(connection.listeners)) {
         connection.socket.removeListener(event, listener);
