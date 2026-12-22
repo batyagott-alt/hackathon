@@ -104,12 +104,17 @@ class FakeEngine {
 }
 
 class FakeSocket {
-  constructor({ startResponse = { ok: true }, autoBlockOnChunk = false } = {}) {
+  constructor({
+    startResponse = { ok: true, streamId: "test-stream" },
+    recoverResponse = { ok: true },
+    autoBlockOnChunk = false
+  } = {}) {
     this.connected = true;
     this.events = [];
     this.listeners = new Map();
     this.io = { engine: new FakeEngine() };
     this.startResponse = startResponse;
+    this.recoverResponse = recoverResponse;
     this.autoBlockOnChunk = autoBlockOnChunk;
     this.startCallback = null;
   }
@@ -135,7 +140,7 @@ class FakeSocket {
         callback?.(this.startResponse);
       }
     } else if (event === "audio:end") {
-      callback?.({ ok: true });
+      callback?.(this.recoverResponse);
     } else if (event === "audio:chunk" && this.autoBlockOnChunk) {
       this.io.engine.transport.writable = false;
     }
@@ -206,7 +211,7 @@ test("waits for successful audio:start acknowledgement before sending PCM", asyn
   assert.ok(!statuses.includes("Sending audio to server"));
   assert.equal(streamer.sourceNode.connectedTo, undefined);
 
-  socket.startCallback({ ok: true });
+  socket.startCallback({ ok: true, streamId: "test-stream" });
   await startPromise;
   assert.ok(statuses.includes("Sending audio to server"));
   assert.equal(streamer.sourceNode.connectedTo, streamer.workletNode);
@@ -293,6 +298,51 @@ test("bounds the queue and closes rather than silently dropping a chunk", async 
 
   socket.disconnect();
   await streamer.stopPromise;
+});
+
+test("recovers a server stream after audio:end cannot drain under backpressure", async () => {
+  const socket = new FakeSocket({ autoBlockOnChunk: true });
+  const { streamer, errors } = createStreamer({
+    socket,
+    endAckTimeoutMs: 5
+  });
+  await streamer.start();
+  emitPcm(streamer, 0);
+  assert.equal(streamer.transportBusy, true);
+
+  streamer.fail(new Error("The audio transport queue is full."));
+  await streamer.stopPromise;
+
+  assert.equal(streamer.serverCleanupRequired, true);
+  assert.equal(streamer.streamId, "test-stream");
+  assert.ok(errors.some((error) => /queue did not drain/.test(error)));
+  await streamer.recoverServerStream();
+  assert.equal(streamer.serverCleanupRequired, false);
+  assert.deepEqual(
+    socket.events.filter(({ event }) => event === "audio:end"),
+    [{
+      event: "audio:end",
+      payload: {
+        sessionId: "session-audio",
+        speaker: "dispatcher",
+        streamId: "test-stream"
+      }
+    }]
+  );
+  await streamer.stop(false);
+});
+
+test("keeps cleanup required when the server does not confirm stream recovery", async () => {
+  const { streamer } = createStreamer({
+    socket: new FakeSocket({
+      recoverResponse: { ok: false, message: "Recovery was rejected." }
+    })
+  });
+  streamer.streamId = "test-stream";
+  streamer.serverCleanupRequired = true;
+
+  await assert.rejects(streamer.recoverServerStream(), /Recovery was rejected/);
+  assert.equal(streamer.serverCleanupRequired, true);
 });
 
 test("disconnection discards queued audio and a new stream starts again at sequence zero", async () => {

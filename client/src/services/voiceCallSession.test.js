@@ -54,10 +54,11 @@ class FakePeerConnection {
 }
 
 class FakeSocket {
-  constructor() {
+  constructor({ recoverResponse = { ok: true } } = {}) {
     this.listeners = new Map();
     this.sentSignals = [];
     this.connected = true;
+    this.recoverResponse = recoverResponse;
   }
 
   on(event, handler) {
@@ -72,7 +73,16 @@ class FakeSocket {
 
   emit(event, payload, acknowledge) {
     this.sentSignals.push({ event, payload });
-    acknowledge?.({ ok: true });
+    if (event === "audio:start") {
+      const startCount = this.sentSignals.filter(
+        (sent) => sent.event === "audio:start"
+      ).length;
+      acknowledge?.({ ok: true, streamId: `test-stream-${startCount}` });
+    } else if (event === "audio:end") {
+      acknowledge?.(this.recoverResponse);
+    } else {
+      acknowledge?.({ ok: true });
+    }
   }
 }
 
@@ -487,7 +497,9 @@ test("retries overflow with a fresh stream and ignores stale stream callbacks", 
   const restoreWebRtc = installWebRtcGlobals();
   const restoreAudio = installAudioGlobals();
   try {
-    const socket = new FakeSocket();
+    const socket = new FakeSocket({
+      recoverResponse: { ok: false, message: "Recovery was not confirmed." }
+    });
     const audioStatuses = [];
     const errors = [];
     const session = new VoiceCallSession({
@@ -512,15 +524,31 @@ test("retries overflow with a fresh stream and ignores stale stream callbacks", 
 
     await session.startAudioStreamer();
     const failedStreamer = session.audioStreamer;
+    failedStreamer.endAckTimeoutMs = 5;
+    failedStreamer.transportBusy = true;
     failedStreamer.fail(new Error("Audio transport queue is full."));
     await failedStreamer.stopPromise;
 
     assert.equal(audioStatuses.at(-1), "Audio processing unavailable");
     assert.ok(errors.includes("Audio transport queue is full."));
+    assert.equal(failedStreamer.serverCleanupRequired, true);
+
+    await session.retryAudioStreaming();
+    assert.equal(audioStatuses.at(-1), "Audio processing unavailable");
+    assert.equal(
+      socket.sentSignals.filter(({ event }) => event === "audio:start").length,
+      1
+    );
+    assert.equal(
+      socket.sentSignals.filter(({ event }) => event === "audio:end").length,
+      1
+    );
+    assert.ok(errors.includes("Recovery was not confirmed."));
 
     const originalEmit = socket.emit.bind(socket);
     let startCalls = 1;
     let retryStartAck;
+    socket.recoverResponse = { ok: true };
     socket.emit = (event, payload, acknowledge) => {
       if (event === "audio:start" && ++startCalls === 2) {
         socket.sentSignals.push({ event, payload });
@@ -558,6 +586,12 @@ test("retries overflow with a fresh stream and ignores stale stream callbacks", 
     assert.equal(
       socket.sentSignals.filter(({ event }) => event === "audio:start").length,
       2
+    );
+    assert.deepEqual(
+      socket.sentSignals
+        .filter(({ event }) => ["audio:start", "audio:end"].includes(event))
+        .map(({ event }) => event),
+      ["audio:start", "audio:end", "audio:end", "audio:start"]
     );
 
     await session.stopAudioStreamer(false);

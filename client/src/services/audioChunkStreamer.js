@@ -48,12 +48,14 @@ export class AudioChunkStreamer {
     this.workletNode = null;
     this.silenceGain = null;
     this.sequence = 0;
+    this.streamId = null;
     this.started = false;
     this.startRequested = false;
     this.active = false;
     this.stopping = false;
     this.stopped = false;
     this.failed = false;
+    this.serverCleanupRequired = false;
     this.connectionLost = false;
     this.stopPromise = null;
     this.releasePromise = null;
@@ -139,11 +141,18 @@ export class AudioChunkStreamer {
         (response) => {
           if (response?.ok) {
             this.started = true;
+            this.streamId =
+              typeof response.streamId === "string" && response.streamId.trim()
+                ? response.streamId
+                : null;
           }
         },
         (response) => {
           if (response?.ok && (this.stopped || this.stopping)) {
-            void this.endServerStream();
+            void this.endServerStream().catch((error) => {
+              this.serverCleanupRequired = true;
+              this.onError(error.message || "The transcription stream could not be closed.");
+            });
           }
         }
       );
@@ -159,6 +168,7 @@ export class AudioChunkStreamer {
     } catch (error) {
       if (this.started && this.socket.connected) {
         await this.endServerStream().catch((endError) => {
+          this.serverCleanupRequired = true;
           this.onError(endError.message || "The transcription stream could not be closed.");
         });
       }
@@ -348,12 +358,41 @@ export class AudioChunkStreamer {
     if (!this.socket.connected || this.connectionLost) return;
     await this.emitWithAcknowledgement(
       "audio:end",
-      { sessionId: this.sessionId, speaker: this.speaker },
+      {
+        sessionId: this.sessionId,
+        speaker: this.speaker,
+        ...(this.streamId ? { streamId: this.streamId } : {})
+      },
       this.endAckTimeoutMs,
       () => {
         this.started = false;
+        this.serverCleanupRequired = false;
       }
     );
+  }
+
+  async recoverServerStream() {
+    if (!this.serverCleanupRequired) {
+      return;
+    }
+    if (!this.socket.connected || this.connectionLost) {
+      throw new Error("Cannot recover the transcription stream while disconnected.");
+    }
+    if (!this.streamId) {
+      throw new Error("Cannot safely recover a transcription stream without its ID.");
+    }
+
+    await this.emitWithAcknowledgement(
+      "audio:end",
+      {
+        sessionId: this.sessionId,
+        speaker: this.speaker,
+        streamId: this.streamId
+      },
+      this.endAckTimeoutMs
+    );
+    this.started = false;
+    this.serverCleanupRequired = false;
   }
 
   fail(error) {
@@ -398,6 +437,7 @@ export class AudioChunkStreamer {
       try {
         await this.endServerStream();
       } catch (error) {
+        this.serverCleanupRequired = true;
         this.onError(error.message || "The transcription stream could not be stopped cleanly.");
       }
     }

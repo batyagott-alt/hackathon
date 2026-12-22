@@ -49,6 +49,8 @@ export class VoiceCallSession {
     this.audioStreamer = null;
     this.audioStartPromise = null;
     this.audioRecoveryRequired = false;
+    this.audioRecoveryStreamer = null;
+    this.audioRetryPromise = null;
     this.microphonePromise = null;
     this.remoteStream = null;
     this.closed = false;
@@ -286,6 +288,7 @@ export class VoiceCallSession {
     } catch (error) {
       if (this.audioStreamer === streamer) {
         this.audioStreamer = null;
+        this.audioRecoveryStreamer = streamer;
         this.setAudioStatus("Audio processing unavailable");
         this.reportError(error);
       }
@@ -307,25 +310,51 @@ export class VoiceCallSession {
     ) {
       return Promise.resolve();
     }
+    if (this.audioRetryPromise) {
+      return this.audioRetryPromise;
+    }
 
-    const failedStreamer = this.audioStreamer;
+    const retryPromise = this.recoverFailedAudioStream();
+    this.audioRetryPromise = retryPromise;
+    return retryPromise.finally(() => {
+      if (this.audioRetryPromise === retryPromise) {
+        this.audioRetryPromise = null;
+      }
+    });
+  }
+
+  async recoverFailedAudioStream() {
+    const failedStreamer = this.audioRecoveryStreamer || this.audioStreamer;
     const pendingStart = this.audioStartPromise;
     this.audioStreamer = null;
+    if (failedStreamer) {
+      this.audioRecoveryStreamer = failedStreamer;
+    }
 
-    const stopPromise = failedStreamer
-      ? failedStreamer.stop(this.socket.connected).catch((error) => {
-          this.reportError(error);
-        })
-      : Promise.resolve();
-    return Promise.all([
-      Promise.resolve(pendingStart).catch(() => {}),
-      stopPromise
-    ]).then(() => {
+    try {
+      const stopPromise = failedStreamer
+        ? failedStreamer.stop(this.socket.connected).catch((error) => {
+            this.reportError(error);
+          })
+        : Promise.resolve();
+      await Promise.all([
+        Promise.resolve(pendingStart).catch(() => {}),
+        stopPromise
+      ]);
+      if (failedStreamer?.serverCleanupRequired) {
+        await failedStreamer.recoverServerStream();
+      }
+      if (this.audioRecoveryStreamer === failedStreamer) {
+        this.audioRecoveryStreamer = null;
+      }
       if (this.closed || this.ending) {
         return;
       }
-      return this.startAudioStreamer();
-    });
+      await this.startAudioStreamer();
+    } catch (error) {
+      this.setAudioStatus("Audio processing unavailable");
+      this.reportError(error);
+    }
   }
 
   stopAudioStreamer(sendEnd) {
