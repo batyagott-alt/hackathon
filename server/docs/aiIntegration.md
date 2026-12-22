@@ -10,6 +10,24 @@ Developer 4 is responsible for matching the extracted text to the shared media
 catalog with a multilingual embedding model. A media match is only a proposal:
 dispatcher approval is required before any media is displayed.
 
+## Adaption provider configuration
+
+Instruction analysis uses the Adaption chat completions API with model
+`deepseek-v4.1-flash-1017`. Configure these variables in the local
+`server/.env` file:
+
+```dotenv
+ADAPTION_API_KEY=
+ADAPTION_MODEL=deepseek-v4.1-flash-1017
+ADAPTION_TIMEOUT_MS=15000
+```
+
+Set `ADAPTION_API_KEY` locally; do not commit or share its value. The timeout is
+optional and must be an integer from 1 through 2,147,483,647 milliseconds. If
+`ADAPTION_TIMEOUT_MS` is unset, the service uses 15,000 milliseconds. Missing
+credentials, invalid timeout values, timeouts, and API errors are surfaced as
+service errors; they are not treated as successful analysis.
+
 ## Transcript input from developer 2
 
 `handleTranscript(transcript)` accepts one transcript event with this shape:
@@ -225,6 +243,22 @@ and cannot update the active instruction.
 - Timeouts, API errors, invalid model responses, and stale context are surfaced
   as service errors with diagnostic codes; they are not converted into matches.
 
+### Hebrew negation and replacement extraction
+
+The system prompt treats Hebrew negative forms such as `אל תפתח את המחברת`
+and `נא לא לפתוח את המחברת` as prohibitions, not active positive instructions.
+They produce `NO_MATCH` unless the dispatcher is clearly canceling an already
+active instruction, in which case the result is `CANCELLED`.
+
+When a dispatcher replaces an instruction, the extracted `MATCH` text contains
+the new actionable instruction, not framing that only announces a correction
+or replacement (for example, `Replace that instruction:`, `Correction:`, or
+`החלף את ההנחיה הקודמת:`). Ordinary connective wording that is part of the
+instruction, such as `instead` or `במקום זאת`, is preserved. The extracted text
+stays in the original language and is grounded in the cited dispatcher
+transcript segments. Existing replacement IDs and cancellation payloads are
+produced by the transcript layer and are not changed by these prompt rules.
+
 ## Historical evaluation files
 
 `tests/aiInstructionIntegration.js` targets the current transcript and active
@@ -232,4 +266,51 @@ instruction contracts, but requires an explicit invocation and uses real API
 credits. `tests/modelBenchmark.js` is retained as historical reference; its
 expected outputs evaluate the previous architecture, where the model selected
 a media ID. It does not measure the current instruction-text extraction
-contract. Benchmark files are not run automatically.
+contract.
+
+### Extended instruction benchmark
+
+Run the benchmark explicitly from the `server` directory. It uses synthetic,
+non-medical scenarios and sends requests to the configured Adaption model:
+
+```powershell
+node tests\extendedInstructionBenchmark.js --delay-ms 1500 --report tests\results\benchmark-run.json
+```
+
+To rerun only scenarios that did not pass in a saved report, including API
+errors and classification failures:
+
+```powershell
+node tests\extendedInstructionBenchmark.js --retry-failed tests\results\benchmark-run.json --delay-ms 1500 --report tests\results\benchmark-retry.json
+```
+
+The `--report` output path is optional. To use `--retry-failed`, first save a
+run with `--report` and pass that saved report path. `--delay-ms` is an optional
+non-negative integer delay between API requests. The benchmark is opt-in, is
+not run automatically, and uses API requests/credits.
+
+The archived reports are
+[`benchmark-results.json`](../tests/results/benchmark-results.json) (before the
+prompt improvement) and
+[`benchmark-results-v2.json`](../tests/results/benchmark-results-v2.json)
+(after the prompt improvement). The recorded comparison is:
+
+| Metric | Before prompt improvement | After prompt improvement |
+| --- | ---: | ---: |
+| Successful scenarios | 32/34 (94.1%) | 38/38 (100%) |
+| Original scenarios passing | — | 34/34 |
+| Added synthetic variants passing | — | 4/4 |
+| Successful API requests | 41/41 | 47/47 |
+| Negation accuracy | 75% | 100% |
+| Cancellation and replacement accuracy | 75% | 100% |
+| False positives / false negatives | 1 / 0 | 0 / 0 |
+| Extracted-text mismatches | 1 | 0 |
+| API errors | 0 | 0 |
+| Average request latency | 1001.2 ms | 1109.0 ms |
+| Median request latency | — | 826.1 ms |
+| P95 request latency | — | 2386.2 ms |
+| Inter-request delay | — | 1500 ms |
+
+These are synthetic, non-medical prototype tests only. They are not clinical
+validation and do not prove general model reliability or suitability for
+real-world emergency decisions. Model results may vary across runs.
