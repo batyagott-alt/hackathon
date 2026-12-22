@@ -281,6 +281,13 @@ test("server integration isolates rooms and coordinates final transcripts and cl
       if (transcript.text === "AI unavailable") {
         throw new Error("mock recognition service unavailable");
       }
+      if (transcript.text === "Analysis incomplete") {
+        return {
+          sessionId: transcript.sessionId,
+          status: "INCOMPLETE",
+          reason: "ANALYSIS_INCOMPLETE"
+        };
+      }
       const currentId = activeInstructions.get(transcript.sessionId);
       if (transcript.text === "cancel current instruction") {
         activeInstructions.delete(transcript.sessionId);
@@ -761,10 +768,33 @@ test("server integration isolates rooms and coordinates final transcripts and cl
     await new Promise((resolve) => setTimeout(resolve, 40));
     assert.equal(roomService.getPublicRoom(roomB.sessionId).status, "active");
 
+    const analysisIncompleteNotice = waitForEvent(
+      dispatcherB,
+      "transcript:error",
+      (event) =>
+        event.sessionId === roomB.sessionId &&
+        event.code === "INSTRUCTION_ANALYSIS_INCOMPLETE"
+    );
+    const citizenAnalysisError = assert.rejects(
+      waitForEvent(citizenB, "transcript:error", () => false, 120),
+      /Timed out waiting/
+    );
+    mockTranscription.publishTranscript(
+      createTranscript(
+        roomB.sessionId,
+        "dispatcher",
+        "Analysis incomplete",
+        "b-final-7"
+      )
+    );
+    const incompleteNotice = await analysisIncompleteNotice;
+    assert.match(incompleteNotice.message, /repeat the instruction/i);
+    await citizenAnalysisError;
+
     await endRoom(roomB, dispatcherB);
     assert.ok(mockTranscription.cleanupCalls.includes(roomB.sessionId));
     assert.equal(detectionCalls.filter((item) => item.sessionId === roomA.sessionId).length, 1);
-    assert.equal(detectionCalls.filter((item) => item.sessionId === roomB.sessionId).length, 6);
+    assert.equal(detectionCalls.filter((item) => item.sessionId === roomB.sessionId).length, 7);
 
     const roomC = roomService.createRoom();
     roomIds.push(roomC.sessionId);

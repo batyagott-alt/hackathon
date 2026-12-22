@@ -203,18 +203,47 @@ should be routed. A cancellation never includes an instruction suggestion.
 In that case, `cancellationTranscriptIds` still identifies the finalized
 segments containing the cancellation.
 
-For `MATCH`, the model must cite one or more source IDs from the latest
-dispatcher utterance. The service validates every ID against the actual stored
-segments and verifies that the extracted text occurs in the cited segment text.
-Unknown, citizen-owned, duplicate, or unrelated IDs invalidate the model
-response; transcript IDs are never synthesized by the AI service.
+For `MATCH`, the model must cite one or more source IDs from the bounded recent
+dispatcher context. The service validates every ID against the actual stored
+segments, requires their original order, and verifies that the extracted text
+occurs in the cited segment text. Unknown, citizen-owned, duplicate, or
+unrelated IDs invalidate the model response; transcript IDs are never
+synthesized by the AI service.
 
 Errors are rejected as service errors with diagnostic `code` values such as
 `RATE_LIMITED`, `NETWORK_ERROR`, `TIMEOUT`, `API_ERROR`,
 `INVALID_API_RESPONSE`, and `INVALID_AI_RESPONSE`. Errors do not clear or
-replace the active instruction. Stale analysis is returned as
-`{ "sessionId": "...", "status": "INCOMPLETE", "reason": "STALE_ANALYSIS" }`
-and cannot update the active instruction.
+replace the active instruction. Stale analysis results cannot update the active
+instruction.
+
+## Bounded analysis and dispatcher feedback
+
+Pending dispatcher grounding is isolated per session and retained for at most
+15 seconds, 6 completed dispatcher utterances, 24 source segments, and 3,200
+characters. Each limit is enforced independently by dropping the oldest
+pending utterance first. This window allows a short instruction to span
+multiple `speechFinal` events while preventing arbitrary historical speech
+from being used as its source. Extraction remains restricted to an ordered,
+contiguous set of original dispatcher segments; completed, cancelled, or
+replaced instructions are not restored from history.
+
+Each analysis job has one 10-second overall deadline and at most 4 AI attempts
+in total, including reanalysis after context changes. New context updates are
+coalesced into the active per-session job; its in-flight request is aborted
+when the conversation changes, and only the latest context may be applied.
+Request timeouts are bounded by both `ADAPTION_TIMEOUT_MS` and the job's
+remaining deadline. Session cleanup aborts active requests and makes late
+responses stale. The transcript bridge allows 11 seconds to drain processing,
+providing a one-second margin over the analysis deadline without changing the
+separate audio-drain timeout.
+
+If the attempt or deadline budget is exhausted, the transcript layer returns
+`INCOMPLETE` with reason `ANALYSIS_INCOMPLETE`. The coordinator emits the
+existing `transcript:error` event only to the dispatcher, with a generic
+message and code `INSTRUCTION_ANALYSIS_INCOMPLETE`. It does not include
+transcript text, provider errors, or API details, and it is not sent to the
+citizen. API errors and rate limits continue to be surfaced as service errors;
+they are not converted into instruction matches.
 
 ## Extraction and safety rules
 
@@ -232,6 +261,9 @@ and cannot update the active instruction.
   instructions or advice.
 - A `speechFinal` endpoint is a pause signal, not proof that the utterance is
   semantically complete.
+- Pending instruction grounding may span multiple short finalized dispatcher
+  utterances only within the bounded window above. Expired or evicted segments
+  cannot be cited.
 - Active instruction state is isolated per `sessionId`. `cleanupSession()`
   removes its transcript buffers, conversation history, and active instruction.
 - An active instruction retains its source `transcriptIds` through repeated
@@ -240,8 +272,9 @@ and cannot update the active instruction.
   IDs and the cancellation utterance's IDs are returned separately.
 - Stale analysis results are discarded if the conversation changes or the
   session is cleaned up and reused while the model request is in flight.
-- Timeouts, API errors, invalid model responses, and stale context are surfaced
-  as service errors with diagnostic codes; they are not converted into matches.
+- Timeouts, API errors, invalid model responses, and stale context are never
+  converted into matches. Analysis budget exhaustion produces the explicit
+  dispatcher-only incomplete status described above.
 
 ### Hebrew negation and replacement extraction
 

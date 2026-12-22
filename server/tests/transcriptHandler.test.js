@@ -117,6 +117,50 @@ function createAIResponse(response, requestBody, transcriptIds) {
   };
 }
 
+function mockControlledAI(t, respond) {
+  let requestCount = 0;
+  let activeRequests = 0;
+  let maxConcurrentRequests = 0;
+  t.mock.method(global, "fetch", async (_url, options) => {
+    activeRequests += 1;
+    maxConcurrentRequests = Math.max(
+      maxConcurrentRequests,
+      activeRequests
+    );
+    try {
+      const request = JSON.parse(options.body);
+      const userMessage = request.messages.find(
+        (message) => message.role === "user"
+      );
+      const conversation = JSON.parse(userMessage.content).conversation;
+      const response = await respond(conversation, requestCount++);
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: async () => ({
+          choices: [{ message: { content: JSON.stringify(response) } }]
+        })
+      };
+    } finally {
+      activeRequests -= 1;
+    }
+  });
+
+  return {
+    getRequestCount: () => requestCount,
+    getMaxConcurrentRequests: () => maxConcurrentRequests
+  };
+}
+
+function createDeferred() {
+  let resolve;
+  const promise = new Promise((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
 test("handleTranscript combines finalized split segments in order", async (t) => {
   const { createSessionId } = await prepareTest(t);
   const sessionId = createSessionId();
@@ -155,6 +199,247 @@ test("handleTranscript combines finalized split segments in order", async (t) =>
     getHistory(sessionId)[0].segments.map((segment) => segment.transcriptId),
     [firstSegment.transcriptId, finalSegment.transcriptId]
   );
+});
+
+test("handleTranscript grounds English and Hebrew instructions across speech endpoints", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const cases = [
+    {
+      parts: ["Please raise", "your hand."],
+      expectedText: "Please raise your hand."
+    },
+    {
+      parts: ["בבקשה תרים", "את היד."],
+      expectedText: "בבקשה תרים את היד."
+    }
+  ];
+  const ai = mockControlledAI(t, (conversation, requestIndex) => {
+    const testCase = cases[Math.floor(requestIndex / 2)];
+    if (requestIndex % 2 === 0) {
+      return { status: "INCOMPLETE", text: null, transcriptIds: [] };
+    }
+    return {
+      status: "MATCH",
+      text: testCase.expectedText,
+      transcriptIds: conversation
+        .filter((message) => message.speaker === "dispatcher")
+        .flatMap((message) =>
+          message.segments.map((segment) => segment.transcriptId)
+        )
+    };
+  });
+
+  for (const testCase of cases) {
+    const sessionId = createSessionId();
+    const first = createTranscript(sessionId, {
+      text: testCase.parts[0],
+      speechFinal: true
+    });
+    const second = createTranscript(sessionId, {
+      text: testCase.parts[1],
+      speechFinal: true
+    });
+
+    assert.equal((await handleTranscript(first)).status, "INCOMPLETE");
+    const result = await handleTranscript(second);
+
+    assert.equal(result.status, "MATCH");
+    assert.equal(result.text, testCase.expectedText);
+    assert.deepEqual(result.transcriptIds, [
+      first.transcriptId,
+      second.transcriptId
+    ]);
+  }
+
+  assert.equal(ai.getRequestCount(), 4);
+});
+
+test("extracts a short instruction fragmented across three speechFinal events", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const parts = ["Please", "wave to", "the window."];
+  const expectedText = parts.join(" ");
+  const ai = mockControlledAI(t, (conversation, requestIndex) => {
+    if (requestIndex < parts.length - 1) {
+      return { status: "INCOMPLETE", text: null, transcriptIds: [] };
+    }
+
+    return {
+      status: "MATCH",
+      text: expectedText,
+      transcriptIds: conversation
+        .filter((message) => message.speaker === "dispatcher")
+        .flatMap((message) =>
+          message.segments.map((segment) => segment.transcriptId)
+        )
+    };
+  });
+
+  const events = parts.map((text) =>
+    createTranscript(sessionId, { text, speechFinal: true })
+  );
+  const results = [];
+  for (const event of events) {
+    results.push(await handleTranscript(event));
+  }
+
+  assert.deepEqual(results.map((result) => result.status), [
+    "INCOMPLETE",
+    "INCOMPLETE",
+    "MATCH"
+  ]);
+  assert.equal(results[2].text, expectedText);
+  assert.deepEqual(
+    results[2].transcriptIds,
+    events.map((event) => event.transcriptId)
+  );
+  assert.equal(ai.getRequestCount(), 3);
+});
+
+test("grounds one instruction fragmented across six short speechFinal events", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const parts = ["Please", "wave", "to", "the", "open", "window."];
+  const expectedText = parts.join(" ");
+  const ai = mockControlledAI(t, (conversation, requestIndex) => {
+    if (requestIndex < parts.length - 1) {
+      return { status: "INCOMPLETE", text: null, transcriptIds: [] };
+    }
+
+    return {
+      status: "MATCH",
+      text: expectedText,
+      transcriptIds: conversation
+        .filter((message) => message.speaker === "dispatcher")
+        .flatMap((message) =>
+          message.segments.map((segment) => segment.transcriptId)
+        )
+    };
+  });
+  const events = parts.map((text) =>
+    createTranscript(sessionId, { text, speechFinal: true })
+  );
+  const results = [];
+  for (const event of events) {
+    results.push(await handleTranscript(event));
+  }
+
+  assert.equal(results.at(-1).status, "MATCH");
+  assert.equal(results.at(-1).text, expectedText);
+  assert.deepEqual(
+    results.at(-1).transcriptIds,
+    events.map((event) => event.transcriptId)
+  );
+  assert.equal(ai.getRequestCount(), 6);
+});
+
+test("coalesces rapid speechFinal events while analysis is pending without losing a valid instruction", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const parts = ["Please", "wave to", "the window."];
+  const expectedText = parts.join(" ");
+  const events = parts.map((text) =>
+    createTranscript(sessionId, { text, speechFinal: true })
+  );
+  let resolveFirstResponse;
+  let notifyFirstRequest;
+  const firstRequestStarted = new Promise((resolve) => {
+    notifyFirstRequest = resolve;
+  });
+  const ai = mockControlledAI(t, (conversation, requestIndex) => {
+    if (requestIndex === 0) {
+      notifyFirstRequest();
+      return new Promise((resolve) => {
+        resolveFirstResponse = () => resolve({
+          status: "MATCH",
+          text: parts[0],
+          transcriptIds: [events[0].transcriptId]
+        });
+      });
+    }
+
+    const dispatcherMessages = conversation.filter(
+      (message) => message.speaker === "dispatcher"
+    );
+    assert.deepEqual(
+      dispatcherMessages.map((message) => message.text),
+      parts
+    );
+    return {
+      status: "MATCH",
+      text: expectedText,
+      transcriptIds: dispatcherMessages.flatMap((message) =>
+        message.segments.map((segment) => segment.transcriptId)
+      )
+    };
+  });
+
+  const firstPromise = handleTranscript(events[0]);
+  await firstRequestStarted;
+  const duplicateResult = await handleTranscript({
+    ...events[0],
+    text: "Changed duplicate payload."
+  });
+  const secondPromise = handleTranscript(events[1]);
+  const thirdPromise = handleTranscript(events[2]);
+  resolveFirstResponse();
+
+  const [firstResult, secondResult, thirdResult] = await Promise.all([
+    firstPromise,
+    secondPromise,
+    thirdPromise
+  ]);
+  assert.equal(duplicateResult.reason, "DUPLICATE_EVENT_IGNORED");
+  assert.equal(firstResult.reason, "STALE_ANALYSIS");
+  assert.equal(secondResult.reason, "STALE_ANALYSIS");
+  assert.equal(thirdResult.status, "MATCH");
+  assert.equal(thirdResult.text, expectedText);
+  assert.deepEqual(
+    thirdResult.transcriptIds,
+    events.map((event) => event.transcriptId)
+  );
+  assert.equal(ai.getRequestCount(), 2);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});
+
+test("does not turn negation split across English or Hebrew utterances into a match", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const cases = [
+    {
+      parts: ["Please do not", "raise your hand."],
+      language: "en"
+    },
+    {
+      parts: ["בבקשה אל", "תרים את היד."],
+      language: "he"
+    }
+  ];
+  const ai = mockControlledAI(t, (_conversation, requestIndex) => {
+    return requestIndex % 2 === 0
+      ? { status: "INCOMPLETE", text: null, transcriptIds: [] }
+      : { status: "NO_MATCH", text: null, transcriptIds: [] };
+  });
+
+  for (const testCase of cases) {
+    const sessionId = createSessionId();
+    const first = createTranscript(sessionId, {
+      text: testCase.parts[0],
+      language: testCase.language,
+      speechFinal: true
+    });
+    const second = createTranscript(sessionId, {
+      text: testCase.parts[1],
+      language: testCase.language,
+      speechFinal: true
+    });
+
+    assert.equal((await handleTranscript(first)).status, "INCOMPLETE");
+    const result = await handleTranscript(second);
+    assert.equal(result.status, "NO_MATCH");
+    assert.equal(result.instructionId, undefined);
+  }
+
+  assert.equal(ai.getRequestCount(), 4);
 });
 
 test("handleTranscript ignores interim updates and does not store them", async (t) => {
@@ -407,6 +692,916 @@ test("handleTranscript suppresses analysis results made stale by newer events", 
   assert.equal(result.status, "INCOMPLETE");
   assert.equal(result.reason, "STALE_ANALYSIS");
   assert.equal(result.text, undefined);
+});
+
+test("reanalyzes a pending dispatcher instruction after a citizen transcript arrives", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const instruction = "Please raise your hand.";
+  const dispatcherEvent = createTranscript(sessionId, { text: instruction });
+  let resolveFirstResponse;
+  let notifyFirstRequest;
+  const firstRequestStarted = new Promise((resolve) => {
+    notifyFirstRequest = resolve;
+  });
+  const ai = mockControlledAI(t, (conversation, requestIndex) => {
+    const latestDispatcher = conversation
+      .filter((message) => message.speaker === "dispatcher")
+      .at(-1);
+    const response = {
+      status: "MATCH",
+      text: instruction,
+      transcriptIds: [dispatcherEvent.transcriptId]
+    };
+    if (requestIndex === 0) {
+      notifyFirstRequest();
+      return new Promise((resolve) => {
+        resolveFirstResponse = () => resolve(response);
+      });
+    }
+    assert.equal(latestDispatcher.text, instruction);
+    return response;
+  });
+
+  const pendingDispatcherResult = handleTranscript(dispatcherEvent);
+  await firstRequestStarted;
+  const citizenResult = await handleTranscript(
+    createTranscript(sessionId, {
+      speaker: "citizen",
+      text: "I can hear you."
+    })
+  );
+  resolveFirstResponse();
+
+  const dispatcherResult = await pendingDispatcherResult;
+  assert.equal(citizenResult.reason, "AWAITING_DISPATCHER");
+  assert.equal(dispatcherResult.status, "MATCH");
+  assert.equal(dispatcherResult.text, instruction);
+  assert.deepEqual(dispatcherResult.transcriptIds, [
+    dispatcherEvent.transcriptId
+  ]);
+  assert.equal(ai.getRequestCount(), 2);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});
+
+test("a replacement arriving during analysis supersedes the pending instruction", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const original = createTranscript(sessionId, {
+    text: "Please raise your hand."
+  });
+  const replacement = createTranscript(sessionId, {
+    text: "Actually, point to the door instead."
+  });
+  let resolveOriginal;
+  let notifyOriginalRequest;
+  const originalRequestStarted = new Promise((resolve) => {
+    notifyOriginalRequest = resolve;
+  });
+  const ai = mockControlledAI(t, (_conversation, requestIndex) => {
+    if (requestIndex === 0) {
+      notifyOriginalRequest();
+      return new Promise((resolve) => {
+        resolveOriginal = () => resolve({
+          status: "MATCH",
+          text: original.text,
+          transcriptIds: [original.transcriptId]
+        });
+      });
+    }
+    return {
+      status: "MATCH",
+      text: replacement.text,
+      transcriptIds: [replacement.transcriptId]
+    };
+  });
+
+  const originalResultPromise = handleTranscript(original);
+  await originalRequestStarted;
+  const replacementResultPromise = handleTranscript(replacement);
+  resolveOriginal();
+
+  const [originalResult, replacementResult] = await Promise.all([
+    originalResultPromise,
+    replacementResultPromise
+  ]);
+  assert.equal(originalResult.reason, "STALE_ANALYSIS");
+  assert.equal(replacementResult.status, "MATCH");
+  assert.equal(replacementResult.text, replacement.text);
+  assert.deepEqual(replacementResult.transcriptIds, [
+    replacement.transcriptId
+  ]);
+  assert.equal(replacementResult.replacesInstructionId, undefined);
+  assert.equal(ai.getRequestCount(), 2);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});
+
+test("a cancellation arriving during analysis prevents the pending match from applying", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const activeEvent = createTranscript(sessionId, {
+    text: "Please raise your hand."
+  });
+  const pendingEvent = createTranscript(sessionId, {
+    text: "Please point to the door."
+  });
+  const cancellationEvent = createTranscript(sessionId, {
+    text: "Cancel that instruction."
+  });
+  let resolvePendingResponse;
+  let notifyPendingRequest;
+  const pendingRequestStarted = new Promise((resolve) => {
+    notifyPendingRequest = resolve;
+  });
+  const ai = mockControlledAI(t, (_conversation, requestIndex) => {
+    if (requestIndex === 0) {
+      return {
+        status: "MATCH",
+        text: activeEvent.text,
+        transcriptIds: [activeEvent.transcriptId]
+      };
+    }
+    if (requestIndex === 1) {
+      notifyPendingRequest();
+      return new Promise((resolve) => {
+        resolvePendingResponse = () => resolve({
+          status: "MATCH",
+          text: pendingEvent.text,
+          transcriptIds: [pendingEvent.transcriptId]
+        });
+      });
+    }
+    return {
+      status: "CANCELLED",
+      text: cancellationEvent.text,
+      transcriptIds: [cancellationEvent.transcriptId]
+    };
+  });
+
+  const active = await handleTranscript(activeEvent);
+  const pendingResultPromise = handleTranscript(pendingEvent);
+  await pendingRequestStarted;
+  const cancellationResultPromise = handleTranscript(cancellationEvent);
+  resolvePendingResponse();
+
+  const [pendingResult, cancellationResult] = await Promise.all([
+    pendingResultPromise,
+    cancellationResultPromise
+  ]);
+  assert.equal(pendingResult.reason, "STALE_ANALYSIS");
+  assert.equal(cancellationResult.status, "CANCELLED");
+  assert.equal(cancellationResult.instructionId, active.instructionId);
+  assert.deepEqual(cancellationResult.cancellationTranscriptIds, [
+    cancellationEvent.transcriptId
+  ]);
+  assert.equal(ai.getRequestCount(), 3);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});
+
+test("rapid updates preserve the active instruction replacement contract", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const activeEvent = createTranscript(sessionId, {
+    text: "Please raise your hand."
+  });
+  const pendingEvent = createTranscript(sessionId, {
+    text: "Please sit on the chair."
+  });
+  const unrelatedEvent = createTranscript(sessionId, {
+    text: "I am checking."
+  });
+  const replacementEvent = createTranscript(sessionId, {
+    text: "Instead, wave to the window."
+  });
+  let resolvePendingResponse;
+  let notifyPendingRequest;
+  const pendingRequestStarted = new Promise((resolve) => {
+    notifyPendingRequest = resolve;
+  });
+  const ai = mockControlledAI(t, (_conversation, requestIndex) => {
+    if (requestIndex === 0) {
+      return {
+        status: "MATCH",
+        text: activeEvent.text,
+        transcriptIds: [activeEvent.transcriptId]
+      };
+    }
+    if (requestIndex === 1) {
+      notifyPendingRequest();
+      return new Promise((resolve) => {
+        resolvePendingResponse = () => resolve({
+          status: "MATCH",
+          text: pendingEvent.text,
+          transcriptIds: [pendingEvent.transcriptId]
+        });
+      });
+    }
+    return {
+      status: "MATCH",
+      text: replacementEvent.text,
+      transcriptIds: [replacementEvent.transcriptId]
+    };
+  });
+
+  const active = await handleTranscript(activeEvent);
+  const pendingPromise = handleTranscript(pendingEvent);
+  await pendingRequestStarted;
+  const duplicateResult = await handleTranscript({
+    ...pendingEvent,
+    text: "Changed duplicate payload."
+  });
+  const unrelatedPromise = handleTranscript(unrelatedEvent);
+  const replacementPromise = handleTranscript(replacementEvent);
+  resolvePendingResponse();
+
+  const [pendingResult, unrelatedResult, replacementResult] =
+    await Promise.all([
+      pendingPromise,
+      unrelatedPromise,
+      replacementPromise
+    ]);
+  assert.equal(duplicateResult.reason, "DUPLICATE_EVENT_IGNORED");
+  assert.equal(pendingResult.reason, "STALE_ANALYSIS");
+  assert.equal(unrelatedResult.reason, "STALE_ANALYSIS");
+  assert.equal(replacementResult.status, "MATCH");
+  assert.equal(replacementResult.replacesInstructionId, active.instructionId);
+  assert.deepEqual(replacementResult.cancelledInstruction, {
+    sessionId,
+    instructionId: active.instructionId,
+    transcriptIds: [activeEvent.transcriptId]
+  });
+  assert.deepEqual(replacementResult.transcriptIds, [
+    replacementEvent.transcriptId
+  ]);
+  assert.equal(ai.getRequestCount(), 3);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});
+
+test("coalesces rapid updates into one cancellation result for the active instruction", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const activeEvent = createTranscript(sessionId, {
+    text: "Please raise your hand."
+  });
+  const pendingEvent = createTranscript(sessionId, {
+    text: "Please point to the door."
+  });
+  const unrelatedEvent = createTranscript(sessionId, {
+    text: "The caller is ready."
+  });
+  const cancellationEvent = createTranscript(sessionId, {
+    text: "Cancel that instruction."
+  });
+  let resolvePendingResponse;
+  let notifyPendingRequest;
+  const pendingRequestStarted = new Promise((resolve) => {
+    notifyPendingRequest = resolve;
+  });
+  const ai = mockControlledAI(t, (_conversation, requestIndex) => {
+    if (requestIndex === 0) {
+      return {
+        status: "MATCH",
+        text: activeEvent.text,
+        transcriptIds: [activeEvent.transcriptId]
+      };
+    }
+    if (requestIndex === 1) {
+      notifyPendingRequest();
+      return new Promise((resolve) => {
+        resolvePendingResponse = () => resolve({
+          status: "MATCH",
+          text: pendingEvent.text,
+          transcriptIds: [pendingEvent.transcriptId]
+        });
+      });
+    }
+    return {
+      status: "CANCELLED",
+      text: cancellationEvent.text,
+      transcriptIds: [cancellationEvent.transcriptId]
+    };
+  });
+
+  const active = await handleTranscript(activeEvent);
+  const pendingPromise = handleTranscript(pendingEvent);
+  await pendingRequestStarted;
+  const unrelatedPromise = handleTranscript(unrelatedEvent);
+  const cancellationPromise = handleTranscript(cancellationEvent);
+  resolvePendingResponse();
+
+  const [pendingResult, unrelatedResult, cancellationResult] =
+    await Promise.all([
+      pendingPromise,
+      unrelatedPromise,
+      cancellationPromise
+    ]);
+  assert.equal(pendingResult.reason, "STALE_ANALYSIS");
+  assert.equal(unrelatedResult.reason, "STALE_ANALYSIS");
+  assert.equal(cancellationResult.status, "CANCELLED");
+  assert.equal(cancellationResult.instructionId, active.instructionId);
+  assert.deepEqual(cancellationResult.transcriptIds, [
+    activeEvent.transcriptId
+  ]);
+  assert.deepEqual(cancellationResult.cancellationTranscriptIds, [
+    cancellationEvent.transcriptId
+  ]);
+  assert.equal(ai.getRequestCount(), 3);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});
+
+test("reanalyzes pending instruction with unrelated dispatcher updates and coalesces the retry", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const instruction = "Please raise your hand.";
+  const originalEvent = createTranscript(sessionId, { text: instruction });
+  let resolveFirstResponse;
+  let notifyFirstRequest;
+  const firstRequestStarted = new Promise((resolve) => {
+    notifyFirstRequest = resolve;
+  });
+  const ai = mockControlledAI(t, (conversation, requestIndex) => {
+    const dispatcherMessages = conversation.filter(
+      (message) => message.speaker === "dispatcher"
+    );
+    if (requestIndex === 0) {
+      notifyFirstRequest();
+      return new Promise((resolve) => {
+        resolveFirstResponse = () => resolve({
+          status: "MATCH",
+          text: instruction,
+          transcriptIds: [originalEvent.transcriptId]
+        });
+      });
+    }
+
+    if (
+      requestIndex === 1 &&
+      dispatcherMessages.at(-1).text === "The caller is listening."
+    ) {
+      return {
+        status: "MATCH",
+        text: instruction,
+        transcriptIds: [originalEvent.transcriptId]
+      };
+    }
+
+    return {
+      status: "NO_MATCH",
+      text: null,
+      transcriptIds: []
+    };
+  });
+
+  const originalPromise = handleTranscript(originalEvent);
+  await firstRequestStarted;
+  const unrelatedEvents = [
+    createTranscript(sessionId, { text: "The room is quiet." }),
+    createTranscript(sessionId, { text: "The caller is listening." })
+  ];
+  const unrelatedPromises = unrelatedEvents.map((event) =>
+    handleTranscript(event)
+  );
+  resolveFirstResponse();
+
+  const [originalResult, ...unrelatedResults] = await Promise.all([
+    originalPromise,
+    ...unrelatedPromises
+  ]);
+
+  assert.equal(originalResult.reason, "STALE_ANALYSIS");
+  assert.equal(unrelatedResults[0].reason, "STALE_ANALYSIS");
+  assert.equal(unrelatedResults[1].status, "MATCH");
+  assert.equal(unrelatedResults[1].text, instruction);
+  assert.deepEqual(unrelatedResults[1].transcriptIds, [
+    originalEvent.transcriptId
+  ]);
+  assert.equal(ai.getRequestCount(), 2);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});
+
+test("bounds pending grounding context by its expiration time", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const first = createTranscript(sessionId, {
+    text: "Please raise",
+    speechFinal: true
+  });
+  const second = createTranscript(sessionId, {
+    text: "your hand.",
+    speechFinal: true
+  });
+  const getRequestCount = mockAIResponses(t, [
+    { status: "INCOMPLETE", text: null },
+    {
+      status: "MATCH",
+      text: "Please raise your hand.",
+      transcriptIds: [first.transcriptId, second.transcriptId]
+    }
+  ]);
+
+  await handleTranscript(first);
+  const expiredAt = Date.now() + 15001;
+  t.mock.method(Date, "now", () => expiredAt);
+
+  await assert.rejects(handleTranscript(second), {
+    code: "INVALID_AI_RESPONSE"
+  });
+  assert.equal(getRequestCount(), 2);
+});
+
+test("does not apply a response after its pending grounding context expires", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const instruction = createTranscript(sessionId, {
+    text: "Please raise your hand."
+  });
+  let resolveResponse;
+  let notifyRequest;
+  const requestStarted = new Promise((resolve) => {
+    notifyRequest = resolve;
+  });
+  mockControlledAI(t, () => {
+    notifyRequest();
+    return new Promise((resolve) => {
+      resolveResponse = resolve;
+    });
+  });
+
+  const pendingResult = handleTranscript(instruction);
+  await requestStarted;
+  now += 15001;
+  resolveResponse({
+    status: "MATCH",
+    text: instruction.text,
+    transcriptIds: [instruction.transcriptId]
+  });
+
+  const result = await pendingResult;
+  assert.equal(result.status, "INCOMPLETE");
+  assert.equal(result.reason, "ANALYSIS_INCOMPLETE");
+});
+
+test("fails closed when fragments exceed the expanded grounding limits", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sevenPartInstruction = [
+    "Please",
+    "wave",
+    "to",
+    "the",
+    "small",
+    "window",
+    "instead."
+  ];
+  const ai = mockControlledAI(t, (conversation, requestIndex) => {
+    const dispatcherMessages = conversation.filter(
+      (message) => message.speaker === "dispatcher"
+    );
+    if (requestIndex < 6) {
+      return { status: "INCOMPLETE", text: null, transcriptIds: [] };
+    }
+
+    const latestMessage = dispatcherMessages.at(-1);
+    if (requestIndex === 6) {
+      return {
+        status: "MATCH",
+        text: sevenPartInstruction.join(" "),
+        transcriptIds: dispatcherMessages.flatMap((message) =>
+          message.segments.map((segment) => segment.transcriptId)
+        )
+      };
+    }
+
+    return {
+      status: "MATCH",
+      text: latestMessage.text,
+      transcriptIds: latestMessage.segments.map(
+        (segment) => segment.transcriptId
+      )
+    };
+  });
+
+  const utteranceSessionId = createSessionId();
+  const utteranceEvents = sevenPartInstruction.map((text) =>
+    createTranscript(utteranceSessionId, { text, speechFinal: true })
+  );
+  for (const event of utteranceEvents.slice(0, 6)) {
+    assert.equal((await handleTranscript(event)).status, "INCOMPLETE");
+  }
+  await assert.rejects(handleTranscript(utteranceEvents[6]), {
+    code: "INVALID_AI_RESPONSE"
+  });
+
+  const segmentSessionId = createSessionId();
+  const segmentTexts = Array.from({ length: 25 }, (_value, index) =>
+    index === 0 ? "Please wave" : `step ${index}`
+  );
+  for (const [index, text] of segmentTexts.entries()) {
+    const result = handleTranscript(
+      createTranscript(segmentSessionId, {
+        text,
+        speechFinal: index === segmentTexts.length - 1
+      })
+    );
+    if (index < segmentTexts.length - 1) {
+      assert.equal((await result).status, "INCOMPLETE");
+    } else {
+      assert.equal((await result).reason, "ANALYSIS_INCOMPLETE");
+    }
+  }
+
+  const characterSessionId = createSessionId();
+  const longInstruction = "Please wave to the window. ".repeat(120);
+  const characterResult = await handleTranscript(
+    createTranscript(characterSessionId, { text: longInstruction })
+  );
+  assert.equal(characterResult.reason, "ANALYSIS_INCOMPLETE");
+
+  assert.equal(ai.getRequestCount(), 7);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});
+
+test("retries at most four times while conversation context keeps changing", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const instruction = createTranscript(sessionId, {
+    text: "Please raise your hand."
+  });
+  const requestStarted = [
+    createDeferred(),
+    createDeferred(),
+    createDeferred(),
+    createDeferred()
+  ];
+  const resolveResponse = [];
+  const ai = mockControlledAI(t, (_conversation, requestIndex) => {
+    requestStarted[requestIndex].resolve();
+    return new Promise((resolve) => {
+      resolveResponse[requestIndex] = resolve;
+    });
+  });
+
+  const pendingResult = handleTranscript(instruction);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await requestStarted[attempt].promise;
+    await handleTranscript(
+      createTranscript(sessionId, {
+        speaker: "citizen",
+        text: `Citizen update ${attempt + 1}.`
+      })
+    );
+    resolveResponse[attempt]({
+      status: "MATCH",
+      text: instruction.text,
+      transcriptIds: [instruction.transcriptId]
+    });
+  }
+
+  const result = await pendingResult;
+  assert.equal(result.status, "INCOMPLETE");
+  assert.equal(result.reason, "ANALYSIS_INCOMPLETE");
+  assert.equal(ai.getRequestCount(), 4);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});
+
+test("performs one bounded recovery attempt against the latest context", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const parts = ["Please", "wave to", "the window."];
+  const events = parts.map((text) =>
+    createTranscript(sessionId, { text, speechFinal: true })
+  );
+  const requestStarted = [
+    createDeferred(),
+    createDeferred(),
+    createDeferred(),
+    createDeferred()
+  ];
+  const resolveResponse = [];
+  const ai = mockControlledAI(t, (conversation, requestIndex) => {
+    requestStarted[requestIndex].resolve();
+    const dispatcherMessages = conversation.filter(
+      (message) => message.speaker === "dispatcher"
+    );
+    const response = {
+      status: "MATCH",
+      text: dispatcherMessages.map((message) => message.text).join(" "),
+      transcriptIds: dispatcherMessages.flatMap((message) =>
+        message.segments.map((segment) => segment.transcriptId)
+      )
+    };
+    if (requestIndex < 3) {
+      return new Promise((resolve) => {
+        resolveResponse[requestIndex] = () => resolve(response);
+      });
+    }
+
+    assert.ok(conversation.some(
+      (message) => message.speaker === "citizen" && message.text === "I am ready."
+    ));
+    return response;
+  });
+
+  const firstPromise = handleTranscript(events[0]);
+  await requestStarted[0].promise;
+  const secondPromise = handleTranscript(events[1]);
+  resolveResponse[0]();
+
+  await requestStarted[1].promise;
+  const thirdPromise = handleTranscript(events[2]);
+  resolveResponse[1]();
+
+  await requestStarted[2].promise;
+  const citizenResult = await handleTranscript(
+    createTranscript(sessionId, {
+      speaker: "citizen",
+      text: "I am ready."
+    })
+  );
+  resolveResponse[2]();
+
+  const recovered = await Promise.race([
+    requestStarted[3].promise.then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), 100))
+  ]);
+  if (!recovered) {
+    await Promise.all([firstPromise, secondPromise, thirdPromise]);
+    assert.fail("Expected one bounded recovery request against the latest context");
+  }
+  const [firstResult, secondResult, thirdResult] = await Promise.all([
+    firstPromise,
+    secondPromise,
+    thirdPromise
+  ]);
+  assert.equal(citizenResult.reason, "AWAITING_DISPATCHER");
+  assert.equal(firstResult.reason, "STALE_ANALYSIS");
+  assert.equal(secondResult.reason, "STALE_ANALYSIS");
+  assert.equal(thirdResult.status, "MATCH");
+  assert.equal(thirdResult.text, parts.join(" "));
+  assert.deepEqual(
+    thirdResult.transcriptIds,
+    events.map((event) => event.transcriptId)
+  );
+  assert.equal(ai.getRequestCount(), 4);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});
+
+test("enforces one overall processing deadline across API attempts", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const event = createTranscript(sessionId, {
+    text: "Please wave to the window."
+  });
+  let resolveResponse;
+  let notifyRequest;
+  const requestStarted = new Promise((resolve) => {
+    notifyRequest = resolve;
+  });
+  const ai = mockControlledAI(t, (conversation) => {
+    notifyRequest();
+    return new Promise((resolve) => {
+      const dispatcherMessages = conversation.filter(
+        (message) => message.speaker === "dispatcher"
+      );
+      resolveResponse = () => resolve({
+        status: "MATCH",
+        text: event.text,
+        transcriptIds: dispatcherMessages.flatMap((message) =>
+          message.segments.map((segment) => segment.transcriptId)
+        )
+      });
+    });
+  });
+
+  const pendingResult = handleTranscript(event);
+  await requestStarted;
+  now += 10001;
+  resolveResponse();
+
+  const result = await pendingResult;
+  assert.equal(result.status, "INCOMPLETE");
+  assert.equal(result.reason, "ANALYSIS_INCOMPLETE");
+  assert.equal(ai.getRequestCount(), 1);
+});
+
+test("aborts an in-flight API request when the overall deadline expires", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const originalSetTimeout = global.setTimeout;
+  const fakeDeadlineTimer = { unref() {} };
+  let triggerDeadline;
+  let notifyRequest;
+  let requestSignal;
+  const requestStarted = new Promise((resolve) => {
+    notifyRequest = resolve;
+  });
+  let requestCount = 0;
+
+  t.mock.method(global, "setTimeout", (callback, delay, ...args) => {
+    if (delay === 10000) {
+      triggerDeadline = callback;
+      return fakeDeadlineTimer;
+    }
+    return originalSetTimeout(callback, delay, ...args);
+  });
+  t.mock.method(global, "fetch", (_url, options) => {
+    requestCount += 1;
+    requestSignal = options.signal;
+    notifyRequest();
+    return new Promise((_resolve, reject) => {
+      options.signal.addEventListener(
+        "abort",
+        () => reject(new Error("Request aborted")),
+        { once: true }
+      );
+    });
+  });
+
+  const pendingResult = handleTranscript(createTranscript(sessionId));
+  await requestStarted;
+  assert.equal(typeof triggerDeadline, "function");
+  triggerDeadline();
+
+  const result = await pendingResult;
+  assert.equal(result.status, "INCOMPLETE");
+  assert.equal(result.reason, "ANALYSIS_INCOMPLETE");
+  assert.equal(requestSignal.aborted, true);
+  assert.equal(requestCount, 1);
+});
+
+test("continuous speech exhausts reanalysis without applying a stale suggestion", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const parts = ["Please", "wave to", "the window."];
+  const events = parts.map((text) =>
+    createTranscript(sessionId, { text, speechFinal: true })
+  );
+  const requestStarted = [
+    createDeferred(),
+    createDeferred(),
+    createDeferred(),
+    createDeferred()
+  ];
+  const resolveResponse = [];
+  const ai = mockControlledAI(t, (conversation, requestIndex) => {
+    requestStarted[requestIndex].resolve();
+    const dispatcherMessages = conversation.filter(
+      (message) => message.speaker === "dispatcher"
+    );
+    return new Promise((resolve) => {
+      resolveResponse[requestIndex] = () => resolve({
+        status: "MATCH",
+        text: dispatcherMessages.map((message) => message.text).join(" "),
+        transcriptIds: dispatcherMessages.flatMap((message) =>
+          message.segments.map((segment) => segment.transcriptId)
+        )
+      });
+    });
+  });
+
+  const firstPromise = handleTranscript(events[0]);
+  await requestStarted[0].promise;
+  const secondPromise = handleTranscript(events[1]);
+  resolveResponse[0]();
+
+  await requestStarted[1].promise;
+  const thirdPromise = handleTranscript(events[2]);
+  resolveResponse[1]();
+
+  await requestStarted[2].promise;
+  const citizenResult = await handleTranscript(
+    createTranscript(sessionId, {
+      speaker: "citizen",
+      text: "I am ready."
+    })
+  );
+  resolveResponse[2]();
+  await requestStarted[3].promise;
+  const secondCitizenResult = await handleTranscript(
+    createTranscript(sessionId, {
+      speaker: "citizen",
+      text: "I am still ready."
+    })
+  );
+  resolveResponse[3]();
+
+  const [firstResult, secondResult, thirdResult] = await Promise.all([
+    firstPromise,
+    secondPromise,
+    thirdPromise
+  ]);
+  assert.equal(citizenResult.reason, "AWAITING_DISPATCHER");
+  assert.equal(secondCitizenResult.reason, "AWAITING_DISPATCHER");
+  assert.equal(firstResult.reason, "STALE_ANALYSIS");
+  assert.equal(secondResult.reason, "STALE_ANALYSIS");
+  assert.equal(thirdResult.reason, "ANALYSIS_INCOMPLETE");
+  assert.equal(ai.getRequestCount(), 4);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});
+
+test("preserves rate-limit errors during stale-context recovery", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const instruction = createTranscript(sessionId, {
+    text: "Please raise your hand."
+  });
+  let requestCount = 0;
+  let resolveFirstResponse;
+  let notifyFirstRequest;
+  const firstRequestStarted = new Promise((resolve) => {
+    notifyFirstRequest = resolve;
+  });
+  t.mock.method(global, "fetch", (_url, options) => {
+    requestCount += 1;
+    if (requestCount === 1) {
+      notifyFirstRequest();
+      return new Promise((resolve) => {
+        resolveFirstResponse = () =>
+          resolve(createAIResponse({
+            status: "MATCH",
+            text: instruction.text,
+            transcriptIds: [instruction.transcriptId]
+          }, options.body));
+      });
+    }
+    return Promise.resolve({
+      ok: false,
+      status: 429,
+      headers: { get: () => null }
+    });
+  });
+
+  const pendingResult = handleTranscript(instruction);
+  await firstRequestStarted;
+  await handleTranscript(
+    createTranscript(sessionId, {
+      speaker: "citizen",
+      text: "I am ready."
+    })
+  );
+  resolveFirstResponse();
+
+  await assert.rejects(pendingResult, { code: "RATE_LIMITED" });
+  assert.equal(requestCount, 2);
+});
+
+test("does not reactivate a completed instruction from historical transcript IDs", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const original = createTranscript(sessionId, {
+    text: "Please raise your hand."
+  });
+  const replacement = createTranscript(sessionId, {
+    text: "Please point to the door."
+  });
+  const ai = mockControlledAI(t, (_conversation, requestIndex) => {
+    if (requestIndex === 0) {
+      return {
+        status: "MATCH",
+        text: original.text,
+        transcriptIds: [original.transcriptId]
+      };
+    }
+    if (requestIndex === 1) {
+      return { status: "NO_MATCH", text: null, transcriptIds: [] };
+    }
+    if (requestIndex === 2) {
+      return {
+        status: "MATCH",
+        text: original.text,
+        transcriptIds: [original.transcriptId]
+      };
+    }
+    return {
+      status: "MATCH",
+      text: replacement.text,
+      transcriptIds: [replacement.transcriptId]
+    };
+  });
+
+  const active = await handleTranscript(original);
+  const negated = await handleTranscript(
+    createTranscript(sessionId, {
+      text: "Please do not raise your hand."
+    })
+  );
+  assert.equal(negated.status, "NO_MATCH");
+  await assert.rejects(
+    handleTranscript(
+      createTranscript(sessionId, {
+        text: "We discussed this earlier."
+      })
+    ),
+    { code: "INVALID_AI_RESPONSE" }
+  );
+  const nextInstruction = await handleTranscript(replacement);
+
+  assert.equal(nextInstruction.status, "MATCH");
+  assert.equal(nextInstruction.replacesInstructionId, active.instructionId);
+  assert.equal(ai.getRequestCount(), 4);
 });
 
 test("cleanupSession removes buffers and conversation history", async (t) => {
@@ -677,6 +1872,7 @@ test("cleanup removes active state and prevents stale results from affecting a r
   const event = createTranscript(sessionId);
   let requestCount = 0;
   let oldRequestBody;
+  let oldRequestSignal;
   let resolveOldRequest;
   let notifyOldRequestStarted;
   const oldRequestStarted = new Promise((resolve) => {
@@ -687,6 +1883,7 @@ test("cleanup removes active state and prevents stale results from affecting a r
     requestCount += 1;
     if (requestCount === 1) {
       oldRequestBody = options.body;
+      oldRequestSignal = options.signal;
       notifyOldRequestStarted();
       return new Promise((resolve) => {
         resolveOldRequest = resolve;
@@ -703,6 +1900,7 @@ test("cleanup removes active state and prevents stale results from affecting a r
   const staleRequest = handleTranscript(event);
   await oldRequestStarted;
   assert.equal(cleanupSession(sessionId), true);
+  assert.equal(oldRequestSignal.aborted, true);
 
   const currentResult = await handleTranscript(event);
   resolveOldRequest(

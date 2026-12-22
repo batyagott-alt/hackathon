@@ -20,7 +20,7 @@ function createTranscriptInstructionBridge({
     });
   },
   audioDrainTimeoutMs = 2500,
-  processingTimeoutMs = 2500
+  processingTimeoutMs = 11000
 }) {
   for (const [name, dependency] of Object.entries({
     io,
@@ -261,7 +261,6 @@ function createTranscriptInstructionBridge({
     if (endingSessions.has(sessionId)) {
       return { sessionId, alreadyEnding: true };
     }
-    await flushSession(sessionId, processingTimeoutMs);
     endingSessions.add(sessionId);
     let coordinatorError = null;
     try {
@@ -271,6 +270,7 @@ function createTranscriptInstructionBridge({
       report(error, { sessionId, phase: "coordinator-cleanup" });
     }
     try {
+      await flushSession(sessionId, processingTimeoutMs);
       const result = await endTranscriptionSession(sessionId);
       if (coordinatorError) {
         throw coordinatorError;

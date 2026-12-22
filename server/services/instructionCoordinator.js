@@ -230,6 +230,19 @@ function createInstructionCoordinator({
       return { sessionId, status: "STALE" };
     }
 
+    if (
+      result.status === "INCOMPLETE" &&
+      result.reason === "ANALYSIS_INCOMPLETE"
+    ) {
+      await notify(sessionId, "dispatcher", "transcript:error", {
+        sessionId,
+        code: "INSTRUCTION_ANALYSIS_INCOMPLETE",
+        message:
+          "Could not confirm the instruction. Please repeat the instruction."
+      });
+      return result;
+    }
+
     if (result.status === "CANCELLED") {
       const cancelledId = result.instructionId || session.activeInstructionId;
       if (
