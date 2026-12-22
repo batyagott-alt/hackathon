@@ -28,7 +28,15 @@ class ContextStub {
 class WorkletStub extends NodeStub {
   constructor() {
     super();
-    this.port = { onmessage: null, close() {} };
+    this.port = {
+      onmessage: null,
+      close() {},
+      postMessage(message) {
+        if (message.type === "flush") {
+          queueMicrotask(() => this.onmessage?.({ data: { type: "flushed" } }));
+        }
+      }
+    };
   }
 }
 

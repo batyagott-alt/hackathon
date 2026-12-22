@@ -48,6 +48,9 @@ export class VoiceCallSession {
     this.localStream = null;
     this.audioStreamer = null;
     this.audioStartPromise = null;
+    this.audioRecoveryRequired = false;
+    this.audioRecoveryStreamer = null;
+    this.audioRetryPromise = null;
     this.microphonePromise = null;
     this.remoteStream = null;
     this.closed = false;
@@ -73,7 +76,7 @@ export class VoiceCallSession {
       }
       if (room.status === "ended") {
         this.stopAudioStreamer(false);
-        this.onAudioStatus("Audio transmission ended");
+        this.setAudioStatus("Audio transmission ended");
         this.onStatus("Call ended");
         this.close();
         return;
@@ -82,7 +85,7 @@ export class VoiceCallSession {
       this.roomActive = room.status === "active";
       if (!this.roomActive) {
         this.stopAudioStreamer(true);
-        this.onAudioStatus(
+        this.setAudioStatus(
           room.participants[this.peerRole]?.status === "disconnected"
             ? "Audio transmission paused - peer disconnected"
             : "Waiting for peer before sending audio"
@@ -116,7 +119,7 @@ export class VoiceCallSession {
     };
     this.handleSocketDisconnect = () => {
       this.stopAudioStreamer(false);
-      this.onAudioStatus("Audio transmission paused - signaling disconnected");
+      this.setAudioStatus("Audio transmission paused - signaling disconnected");
       this.onStatus("Signaling disconnected");
     };
 
@@ -260,14 +263,15 @@ export class VoiceCallSession {
       muted: this.muted,
       workletUrl: this.audioWorkletUrl,
       onStatus: (status) => {
-        if (streamer.stopped && this.audioStreamer === streamer) {
-          this.audioStreamer = null;
-          this.onAudioStatus("Audio processing unavailable");
-          return;
+        if (this.audioStreamer === streamer) {
+          this.setAudioStatus(status);
         }
-        this.onAudioStatus(status);
       },
-      onError: this.onError
+      onError: (error) => {
+        if (this.audioStreamer === streamer) {
+          this.onError(error);
+        }
+      }
     });
     this.audioStreamer = streamer;
     const startPromise = streamer.start();
@@ -284,9 +288,10 @@ export class VoiceCallSession {
     } catch (error) {
       if (this.audioStreamer === streamer) {
         this.audioStreamer = null;
+        this.audioRecoveryStreamer = streamer;
+        this.setAudioStatus("Audio processing unavailable");
+        this.reportError(error);
       }
-      this.onAudioStatus("Audio processing unavailable");
-      this.reportError(error);
     } finally {
       if (this.audioStartPromise === startPromise) {
         this.audioStartPromise = null;
@@ -295,10 +300,61 @@ export class VoiceCallSession {
   }
 
   retryAudioStreaming() {
-    if (this.audioStreamer || this.audioStartPromise) {
-      return;
+    if (
+      !this.audioRecoveryRequired ||
+      this.closed ||
+      this.ending ||
+      !this.roomActive ||
+      !this.localStream ||
+      !this.socket.connected
+    ) {
+      return Promise.resolve();
     }
-    void this.startAudioStreamer();
+    if (this.audioRetryPromise) {
+      return this.audioRetryPromise;
+    }
+
+    const retryPromise = this.recoverFailedAudioStream();
+    this.audioRetryPromise = retryPromise;
+    return retryPromise.finally(() => {
+      if (this.audioRetryPromise === retryPromise) {
+        this.audioRetryPromise = null;
+      }
+    });
+  }
+
+  async recoverFailedAudioStream() {
+    const failedStreamer = this.audioRecoveryStreamer || this.audioStreamer;
+    const pendingStart = this.audioStartPromise;
+    this.audioStreamer = null;
+    if (failedStreamer) {
+      this.audioRecoveryStreamer = failedStreamer;
+    }
+
+    try {
+      const stopPromise = failedStreamer
+        ? failedStreamer.stop(this.socket.connected).catch((error) => {
+            this.reportError(error);
+          })
+        : Promise.resolve();
+      await Promise.all([
+        Promise.resolve(pendingStart).catch(() => {}),
+        stopPromise
+      ]);
+      if (failedStreamer?.serverCleanupRequired) {
+        await failedStreamer.recoverServerStream();
+      }
+      if (this.audioRecoveryStreamer === failedStreamer) {
+        this.audioRecoveryStreamer = null;
+      }
+      if (this.closed || this.ending) {
+        return;
+      }
+      await this.startAudioStreamer();
+    } catch (error) {
+      this.setAudioStatus("Audio processing unavailable");
+      this.reportError(error);
+    }
   }
 
   stopAudioStreamer(sendEnd) {
@@ -472,6 +528,27 @@ export class VoiceCallSession {
     if (!this.closed) {
       this.onError(error.message || String(error));
     }
+  }
+
+  setAudioStatus(status) {
+    const isRecovered =
+      status === "Sending audio to server" ||
+      status === "Muted - sending silence";
+    if (status === "Audio processing unavailable") {
+      this.audioRecoveryRequired = true;
+    }
+    if (
+      this.audioRecoveryRequired &&
+      !isRecovered &&
+      status !== "Audio transmission ended" &&
+      status !== "Audio processing unavailable"
+    ) {
+      return;
+    }
+    if (isRecovered) {
+      this.audioRecoveryRequired = false;
+    }
+    this.onAudioStatus(status);
   }
 
   close() {

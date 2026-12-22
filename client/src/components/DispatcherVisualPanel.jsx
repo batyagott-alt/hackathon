@@ -1,3 +1,5 @@
+import CPRMonitor from "./CPRMonitor.jsx";
+import { useCallCPRMonitor } from "../hooks/useCallCPRMonitor.js";
 import { useCallVisuals } from "../hooks/useCallVisuals.js";
 import VisualGuide from "./VisualGuide.jsx";
 import "./CallVisuals.css";
@@ -19,6 +21,13 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
     sessionId,
     role: "dispatcher",
     roomStatus
+  });
+  const cprMonitor = useCallCPRMonitor({
+    socket,
+    sessionId,
+    role: "dispatcher",
+    roomStatus,
+    visual: displayedContent
   });
 
   const isApproved = content && approvedInstructionId === content.instructionId;
@@ -49,11 +58,22 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
         {displayedContent ? (
           <>
             <p className="call-visual-panel__instruction">{displayedContent.text}</p>
-            <VisualGuide
-              key={`${displayedContent.instructionId}:${displayedContent.mediaId}`}
-              media={displayedContent}
-              altText={displayedContent.text}
-            />
+            {cprMonitor.state ? (
+              <CPRMonitor
+                key={`${displayedContent.instructionId}:${displayedContent.mediaId}`}
+                visual={displayedContent}
+                state={cprMonitor.state}
+                speaker="dispatcher"
+                onResetTimer={cprMonitor.resetTimer}
+                monitorError={cprMonitor.error}
+              />
+            ) : (
+              <VisualGuide
+                key={`${displayedContent.instructionId}:${displayedContent.mediaId}`}
+                media={displayedContent}
+                altText={displayedContent.text}
+              />
+            )}
             <p className="call-visual-panel__status">This visual is currently shown to the citizen.</p>
           </>
         ) : (
@@ -74,7 +94,11 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
             media={content}
             altText={content.text}
           />
-          {mode === "automatic" ? (
+          {content.requiresDispatcherApproval ? (
+            <p className="call-visual-panel__status">
+              Dispatcher approval is required before this visual can be shown.
+            </p>
+          ) : mode === "automatic" ? (
             <p className="call-visual-panel__status">Automatic demo mode is active.</p>
           ) : isApproved ? (
             <p className="call-visual-panel__status">Visual approved and being delivered.</p>
@@ -82,7 +106,8 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
             <p className="call-visual-panel__status">Review and approve this visual to show it to the citizen.</p>
           )}
           <div className="call-visual-panel__actions">
-            {mode === "controlled" && !isApproved && (
+            {(mode === "controlled" || content.requiresDispatcherApproval) &&
+              !isApproved && (
               <button
                 className="primary-button"
                 onClick={approve}
@@ -90,7 +115,7 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
               >
                 {pendingAction === "approve" ? "Approving..." : "Approve visual"}
               </button>
-            )}
+              )}
             <button
               className="button button-quiet"
               onClick={cancel}
@@ -114,6 +139,9 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
         </div>
       )}
       {!content && notice && <p className="call-visual-panel__status">{notice}</p>}
+      {cprMonitor.error && !cprMonitor.state && (
+        <p className="error-message" role="alert">{cprMonitor.error}</p>
+      )}
       {error && <p className="error-message" role="alert">{error}</p>}
     </section>
   );

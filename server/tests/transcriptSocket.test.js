@@ -131,6 +131,163 @@ test("socket audio handlers enforce authenticated identity, binary size, and seq
   }
 });
 
+test("repeated audio end confirms cleanup without closing a newer or other speaker stream", async () => {
+  const original = {
+    subscribeTranscripts: transcriptionService.subscribeTranscripts,
+    startStream: transcriptionService.startStream,
+    endStream: transcriptionService.endStream,
+    getSessionState: transcriptionService.getSessionState,
+    cleanupSession: transcriptionService.cleanupSession
+  };
+  const sessionId = "audio-stream-recovery";
+  const activeStreams = new Map();
+  const closeCalls = [];
+  let releaseFirstDispatcherClose;
+  let dispatcherStreamCount = 0;
+  let citizenStreamCount = 0;
+
+  transcriptionService.subscribeTranscripts = () => () => {};
+  transcriptionService.getSessionState = () => ({ sessionId });
+  transcriptionService.startStream = async (requestedSessionId, speaker) => {
+    if (activeStreams.has(speaker)) {
+      throw new Error("STREAM_ALREADY_ACTIVE");
+    }
+    const streamId = speaker === "dispatcher"
+      ? `dispatcher-${++dispatcherStreamCount}`
+      : `citizen-${++citizenStreamCount}`;
+    activeStreams.set(speaker, streamId);
+    return { sessionId: requestedSessionId, speaker, streamId };
+  };
+  transcriptionService.endStream = (requestedSessionId, speaker, streamId) => {
+    closeCalls.push({ speaker, streamId });
+    if (activeStreams.get(speaker) !== streamId) {
+      return Promise.resolve({
+        sessionId: requestedSessionId,
+        speaker,
+        streamId,
+        alreadyClosed: true,
+        staleStream: true
+      });
+    }
+    if (streamId === "dispatcher-1" && !releaseFirstDispatcherClose) {
+      return new Promise((resolve) => {
+        releaseFirstDispatcherClose = () => {
+          activeStreams.delete(speaker);
+          resolve({ sessionId: requestedSessionId, speaker, streamId });
+        };
+      });
+    }
+    activeStreams.delete(speaker);
+    return Promise.resolve({ sessionId: requestedSessionId, speaker, streamId });
+  };
+  transcriptionService.cleanupSession = async () => [];
+
+  const dispatcher = createSocket("recovery-dispatcher", {
+    participantId: "recovery-dispatcher-id",
+    sessionId,
+    speaker: "dispatcher"
+  });
+  const citizen = createSocket("recovery-citizen", {
+    participantId: "recovery-citizen-id",
+    sessionId,
+    speaker: "citizen"
+  });
+  try {
+    registerTranscriptSocket(createIo(), dispatcher, { reconnectionGracePeriodMs: 60_000 });
+    registerTranscriptSocket(createIo(), citizen, { reconnectionGracePeriodMs: 60_000 });
+
+    async function start(socket, speaker) {
+      return new Promise((resolve) => {
+        socket.trigger("audio:start", { sessionId, speaker }, resolve);
+      });
+    }
+    function acknowledgeEvent(socket, event, payload) {
+      return new Promise((resolve) => {
+        socket.trigger(event, payload, resolve);
+      });
+    }
+
+    const dispatcherStart = await start(dispatcher, "dispatcher");
+    const citizenStart = await start(citizen, "citizen");
+    assert.equal(dispatcherStart.streamId, "dispatcher-1");
+    assert.equal(citizenStart.streamId, "citizen-1");
+
+    const duplicateStart = await start(dispatcher, "dispatcher");
+    assert.equal(duplicateStart.code, "STREAM_ALREADY_ACTIVE");
+
+    let recoveryFinished = false;
+    const recoveryPromise = acknowledgeEvent(dispatcher, "audio:end", {
+      sessionId,
+      speaker: "dispatcher",
+      streamId: dispatcherStart.streamId
+    }).then((result) => {
+      recoveryFinished = true;
+      return result;
+    });
+    await Promise.resolve();
+    assert.equal(recoveryFinished, false);
+    assert.equal(activeStreams.get("dispatcher"), "dispatcher-1");
+    assert.equal(activeStreams.get("citizen"), "citizen-1");
+
+    releaseFirstDispatcherClose();
+    const recoveryAck = await recoveryPromise;
+    assert.equal(recoveryAck.ok, true);
+    assert.equal(activeStreams.has("dispatcher"), false);
+    assert.equal(activeStreams.get("citizen"), "citizen-1");
+
+    const nextDispatcherStart = await start(dispatcher, "dispatcher");
+    assert.equal(nextDispatcherStart.streamId, "dispatcher-2");
+
+    const forgedRecovery = await acknowledgeEvent(dispatcher, "audio:end", {
+      sessionId,
+      speaker: "citizen",
+      streamId: citizenStart.streamId
+    });
+    assert.equal(forgedRecovery.ok, false);
+    const staleRecovery = await acknowledgeEvent(dispatcher, "audio:end", {
+      sessionId,
+      speaker: "dispatcher",
+      streamId: dispatcherStart.streamId
+    });
+    assert.equal(staleRecovery.ok, true);
+    assert.equal(staleRecovery.staleStream, true);
+    const staleEnd = await acknowledgeEvent(dispatcher, "audio:end", {
+      sessionId,
+      speaker: "dispatcher",
+      streamId: dispatcherStart.streamId
+    });
+    assert.equal(staleEnd.ok, true);
+    assert.equal(staleEnd.staleStream, true);
+    assert.equal(activeStreams.get("dispatcher"), "dispatcher-2");
+    assert.equal(activeStreams.get("citizen"), "citizen-1");
+    assert.deepEqual(closeCalls, [
+      { speaker: "dispatcher", streamId: "dispatcher-1" }
+    ]);
+
+    assert.equal(
+      (await acknowledgeEvent(dispatcher, "audio:end", {
+        sessionId,
+        speaker: "dispatcher",
+        streamId: nextDispatcherStart.streamId
+      })).ok,
+      true
+    );
+    assert.equal(
+      (await acknowledgeEvent(citizen, "audio:end", {
+        sessionId,
+        speaker: "citizen",
+        streamId: citizenStart.streamId
+      })).ok,
+      true
+    );
+  } finally {
+    dispatcher.disconnect();
+    citizen.disconnect();
+    await endTranscriptionSession(sessionId);
+    Object.assign(transcriptionService, original);
+  }
+});
+
 test("reconnect starts a new stream with sequence zero after the old stream closes", async () => {
   const original = {
     subscribeTranscripts: transcriptionService.subscribeTranscripts,

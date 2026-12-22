@@ -215,6 +215,15 @@ function hasNegation(text) {
   return NEGATION_PATTERNS.some((pattern) => pattern.test(text));
 }
 
+function isValidHttpsUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 function scoreCatalogItem(queryVector, itemVectors) {
   let weightedScore = 0;
   let totalWeight = 0;
@@ -352,10 +361,13 @@ async function matchVisualInstruction({ sessionId, instructionId, text }) {
   if (!match) {
     return null;
   }
+  const isSupportedMediaType =
+    ["animation", "video"].includes(match.mediaType) ||
+    (match.mediaType === "link" && isValidHttpsUrl(match.mediaPath));
   if (
     typeof match.id !== "string" ||
     typeof match.mediaPath !== "string" ||
-    !["animation", "video"].includes(match.mediaType)
+    !isSupportedMediaType
   ) {
     throw new TypeError("The matched catalog item has invalid media metadata.");
   }
@@ -366,9 +378,12 @@ async function matchVisualInstruction({ sessionId, instructionId, text }) {
     mediaId: match.id,
     mediaUrl: match.mediaPath,
     mediaType: match.mediaType,
+    requiresDispatcherApproval: match.requiresDispatcherApproval,
+    medicalReviewStatus: match.medicalReviewStatus,
     similarityScore: Number.isFinite(match.similarity)
       ? match.similarity
       : null,
+    ...(match.linkDetails ? { linkDetails: match.linkDetails } : {}),
   };
 }
 

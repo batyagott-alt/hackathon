@@ -1,4 +1,16 @@
+function isValidHttpsUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 function isVisualPayload(payload, sessionId) {
+  const isSupportedMediaType =
+    ["animation", "video"].includes(payload?.mediaType) ||
+    (payload?.mediaType === "link" && isValidHttpsUrl(payload.mediaUrl));
   return Boolean(
     payload &&
       payload.sessionId === sessionId &&
@@ -10,7 +22,7 @@ function isVisualPayload(payload, sessionId) {
       payload.mediaId.trim() !== "" &&
       typeof payload.mediaUrl === "string" &&
       payload.mediaUrl.trim() !== "" &&
-      ["animation", "video"].includes(payload.mediaType)
+      isSupportedMediaType
   );
 }
 

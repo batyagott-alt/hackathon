@@ -56,7 +56,10 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
       }
       updateMode(response.mode);
       confirmedModeRef.current = response.mode;
-      if (response.mode === "automatic" && contentRef.current) {
+      if (
+        response.mode === "automatic" &&
+        contentRef.current?.requiresDispatcherApproval !== true
+      ) {
         setDisplayedContent(contentRef.current);
       }
     });
@@ -73,7 +76,10 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
         updateContent(nextContent);
         setApprovedInstructionId(null);
         setDisplayedContent(
-          confirmedModeRef.current === "automatic" ? nextContent : null
+          confirmedModeRef.current === "automatic" &&
+            nextContent.requiresDispatcherApproval !== true
+            ? nextContent
+            : null
         );
         setNotice("");
       },
@@ -127,7 +133,9 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
       confirmedModeRef.current = response.mode;
       if (response.mode === "controlled") {
         setDisplayedContent(null);
-      } else if (contentRef.current) {
+      } else if (
+        contentRef.current?.requiresDispatcherApproval !== true
+      ) {
         setDisplayedContent(contentRef.current);
       }
     });

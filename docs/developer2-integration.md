@@ -61,8 +61,7 @@ these panels, and `/visual-demo` continues to use its standalone page.
   the transcription identity.
 
 The existing PCM stream is consumed from `audio:start`, `audio:chunk`, and
-`audio:end` on the room's existing socket. The audio format and event payloads
-are unchanged. Room signaling validates chunks while the transcript socket
+`audio:end` on the room's existing socket. The audio format is unchanged. Successful `audio:start` acknowledgements include a server-issued `streamId`. The `audio:end` payload accepts an optional `streamId` for scoped cleanup; legacy callers may omit it. Audio chunks are sent reliably rather than using volatile emits. Room signaling validates chunks while the transcript socket
 forwards each chunk once to transcription. Room termination waits for stream
 closure and a bounded drain of pending finalized-transcript processing.
 
