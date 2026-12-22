@@ -17,6 +17,7 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
   const [pendingAction, setPendingAction] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [heldCount, setHeldCount] = useState(0);
   const contentRef = useRef(null);
   const modeRef = useRef("controlled");
   const confirmedModeRef = useRef(null);
@@ -72,7 +73,9 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
     }
 
     const unsubscribe = subscribeToVisualCallEvents(socket, sessionId, role, {
+      onHeld: () => setHeldCount(count => count + 1),
       onProposal: (nextContent) => {
+        setHeldCount(0);
         updateContent(nextContent);
         setApprovedInstructionId(null);
         setDisplayedContent(
@@ -85,6 +88,7 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
       },
       onDisplay: updateContent,
       onClear: (payload) => {
+        setHeldCount(0);
         updateContent(null);
         setDisplayedContent(null);
         setPendingAction("");
@@ -206,6 +210,7 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
     error,
     mode,
     notice,
+    heldCount,
     pendingAction,
     setVisualMode
   };

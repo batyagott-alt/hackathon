@@ -213,6 +213,23 @@ test("negation within a combined utterance cannot publish an instruction", async
   }
 });
 
+test("mixed Hebrew and English commands stay held until a separate affirmative instruction", async t => {
+  const { createSessionId } = await prepareTest(t);
+  const cases = [
+    ["he", "אל תפתחי את הדלת. הרימי את היד.", "הרימי את היד."],
+    ["en", "Do not open the door. Raise your hand.", "Raise your hand."]
+  ];
+  mockAIResponses(t, cases.flatMap(([, , text]) => Array(2).fill({ status: "MATCH", text })));
+  for (const [language, mixed, positive] of cases) {
+    const session = createSessionId();
+    const send = text => handleTranscript(createTranscript(session, { text, language }));
+    const blocked = await send(mixed);
+    assert.equal(blocked.status, "NO_MATCH");
+    assert.equal(blocked.reason, "NEGATED_SOURCE");
+    assert.equal((await send(positive)).status, "MATCH");
+  }
+});
+
 test("handleTranscript requires transcriptId on finalized events", async (t) => {
   const { createSessionId } = await prepareTest(t);
   const sessionId = createSessionId();

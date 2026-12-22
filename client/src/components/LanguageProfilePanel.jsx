@@ -39,6 +39,7 @@ export default function LanguageProfilePanel({
     };
   }, [socket]);
   const fixed = settings && settings.language !== "multi";
+  const canEditHints = !fixed && settings?.hintsEnabled && settings.codes?.length > 0;
   const supported =
     profile.supportedLanguages.join(", ");
 
@@ -65,7 +66,7 @@ export default function LanguageProfilePanel({
       )
       .filter(Boolean);
 
-    const transcriptionLanguages = settings?.codes
+    const transcriptionLanguages = canEditHints
       ? formData.getAll("transcriptionLanguages")
       : profile.transcriptionLanguages || [];
 
@@ -99,7 +100,12 @@ export default function LanguageProfilePanel({
         </span>
       </div>
 
-      {fixed && <p role="status">Fixed transcription language for both speakers: <strong>{settings.language}</strong></p>}
+      {fixed && speaker === "dispatcher" && (
+        <p className="error-message" role="alert">
+          <strong>Warning: transcription is fixed to {settings.language} for both speakers.</strong>{" "}
+          Automatic detection is off. Speech in other languages may be transcribed incorrectly.
+        </p>
+      )}
       {speaker === "dispatcher" && <p className="muted-copy" role="status">
         {!settings ? "Checking transcription settings…" : fixed ? "Language hints are off in fixed mode."
           : !settings.hintsEnabled ? "Automatic detection. The server has language hints turned off."
@@ -147,7 +153,7 @@ export default function LanguageProfilePanel({
             <select multiple size={4} style={{ height: "6rem" }}
               name="transcriptionLanguages"
               key={settings?.codes?.length || 0}
-              disabled={!settings?.codes}
+              disabled={!canEditHints}
               defaultValue={profile.transcriptionLanguages || []}
             >
               {settings?.codes?.map(code => (
@@ -155,9 +161,9 @@ export default function LanguageProfilePanel({
               ))}
             </select>
 
-            <small>
+            {canEditHints && <small>
               Ctrl or ⌘ to select or clear languages. Leave empty for automatic detection.
-            </small>
+            </small>}
           </label>
 
           <button

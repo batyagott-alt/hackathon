@@ -91,6 +91,21 @@ function matchResult(instructionId, text = "Raise your hand.") {
   };
 }
 
+test("negation holds notify only the dispatcher and never invoke visual matching", async () => {
+  const held = { status: "NO_MATCH", reason: "NEGATED_SOURCE" };
+  const { coordinator, emissions, getMatchCount } = createCoordinatorHarness({
+    results: [held, { status: "NO_MATCH" }, held]
+  });
+  for (let n = 0; n < 3; n++) {
+    await coordinator.processTranscript({ sessionId: "session-a", speaker: "dispatcher" });
+  }
+  assert.equal(getMatchCount(), 0);
+  assert.deepEqual(emissions, Array(2).fill({
+    sessionId: "session-a", role: "dispatcher", event: "instruction:held",
+    payload: { sessionId: "session-a", reason: "NEGATED_SOURCE" }
+  }));
+});
+
 test("controlled mode is the default and approval is required before display", async () => {
   const harness = createCoordinatorHarness({
     results: [matchResult("instruction-1")]

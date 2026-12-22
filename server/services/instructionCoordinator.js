@@ -260,6 +260,11 @@ function createInstructionCoordinator({
       typeof result.text !== "string" ||
       result.text.trim() === ""
     ) {
+      if (result.status === "NO_MATCH" && result.reason === "NEGATED_SOURCE") {
+        await notify(sessionId, "dispatcher", "instruction:held", {
+          sessionId, reason: result.reason
+        });
+      }
       return result;
     }
 

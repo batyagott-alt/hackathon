@@ -32,6 +32,7 @@ export function subscribeToVisualCallEvents(
   role,
   {
     onProposal = () => {},
+    onHeld = () => {},
     onDisplay = () => {},
     onClear = () => {},
     onRoomActive = () => {},
@@ -54,6 +55,9 @@ export function subscribeToVisualCallEvents(
   };
 
   if (role === "dispatcher") {
+    subscribe("instruction:held", payload => {
+      if (payload?.sessionId === sessionId && payload.reason === "NEGATED_SOURCE") onHeld();
+    });
     subscribe("visual:proposal", (payload) => {
       if (!isVisualPayload(payload, sessionId)) {
         return;
