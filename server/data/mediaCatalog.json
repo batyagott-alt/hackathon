@@ -10,8 +10,15 @@
         "action": "Find the closest AED, locate a defibrillator, check where emergency equipment is available, or ask someone to bring an AED to a person in need.",
         "entities": "An automated external defibrillator, also called an AED or defibrillator, and its location as emergency equipment."
       },
+      "tags": {
+        "en": ["AED", "automated external defibrillator", "defibrillator", "locator", "find an AED", "bring an AED"]
+      },
       "mediaType": "link",
       "mediaPath": "https://defi.co.il/",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "not_medical_instruction",
       "linkDetails": {
         "kicker": "AED LOCATOR",
         "title": "Find an AED",
@@ -36,7 +43,9 @@
       "mediaType": "animation",
       "mediaPath": "/media/animations/demo-phone-link.svg",
       "isDemo": true,
-      "approved": false
+      "approved": false,
+      "requiresDispatcherApproval": false,
+      "medicalReviewStatus": "not_medical_instruction"
     },
     {
       "id": "demo-raise-hand",
@@ -54,7 +63,9 @@
       "mediaType": "animation",
       "mediaPath": "/media/animations/demo-raise-hand.svg",
       "isDemo": true,
-      "approved": false
+      "approved": false,
+      "requiresDispatcherApproval": false,
+      "medicalReviewStatus": "not_medical_instruction"
     },
     {
       "id": "demo-point-to-door",
@@ -72,7 +83,9 @@
       "mediaType": "animation",
       "mediaPath": "/media/animations/demo-point-to-door.svg",
       "isDemo": true,
-      "approved": false
+      "approved": false,
+      "requiresDispatcherApproval": false,
+      "medicalReviewStatus": "not_medical_instruction"
     },
     {
       "id": "demo-sit-on-chair",
@@ -90,7 +103,9 @@
       "mediaType": "animation",
       "mediaPath": "/media/animations/demo-sit-on-chair.svg",
       "isDemo": true,
-      "approved": false
+      "approved": false,
+      "requiresDispatcherApproval": false,
+      "medicalReviewStatus": "not_medical_instruction"
     },
     {
       "id": "demo-arrow-right",
@@ -108,7 +123,333 @@
       "mediaType": "animation",
       "mediaPath": "/media/animations/demo-arrow-right.svg",
       "isDemo": true,
-      "approved": false
+      "approved": false,
+      "requiresDispatcherApproval": false,
+      "medicalReviewStatus": "not_medical_instruction"
+    },
+    {
+      "id": "cpr",
+      "title": "Chest compressions",
+      "titleHe": "עיסויי חזה",
+      "description": {
+        "en": "Two gloved hands are placed on the center of the chest of a clothed CPR training mannequin and press down in a repeating, rhythmic motion. The frame shows only the hand placement and the compression motion on a mannequin, drawn in a photorealistic style.",
+        "he": "שתי ידיים בכפפות מונחות על מרכז החזה של בובת אימון החייאה לבושה, ולוחצות כלפי מטה בתנועה חוזרת וקצבית. ההמחשה מציגה רק את מיקום הידיים ואת תנועת הלחיצות על הבובה."
+      },
+      "semanticFeatures": {
+        "action": "Press straight down with both hands on the center of the chest and release, repeating in a steady rhythm.",
+        "entities": "A clothed CPR training mannequin, a chest, two gloved hands.",
+        "direction": "The hands move downward into the chest and back up in a repeating cycle."
+      },
+      "tags": {
+        "en": ["CPR", "chest compressions", "cardiopulmonary resuscitation", "push on the chest", "compressions", "hands on the center of the chest", "training mannequin"],
+        "he": ["עיסויי חזה", "החייאה", "לחיצות חזה", "לחיצות על החזה", "בובת אימון", "מרכז החזה"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/cpr.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "unreviewed_prototype",
+      "animationStyle": "existing",
+      "note": "Only the compression segment on a training mannequin. Not a complete CPR protocol and not medically validated."
+    },
+    {
+      "id": "check-breathing",
+      "title": "Check breathing",
+      "titleHe": "בדיקת נשימה",
+      "description": {
+        "en": "A rescuer kneels beside a person who is lying on their back and leans over the face and chest, watching and listening for breathing.",
+        "he": "מציל כורע ליד אדם ששוכב על הגב, רוכן מעל הפנים והחזה ומסתכל ומקשיב לנשימה."
+      },
+      "semanticFeatures": {
+        "action": "Lean over a person lying on their back and look, listen and feel for breathing.",
+        "entities": "A person lying on their back, a kneeling rescuer, the chest and the mouth.",
+        "direction": "The rescuer's head lowers toward the casualty's chest and face."
+      },
+      "tags": {
+        "en": ["check breathing", "is he breathing", "look listen feel", "breathing check", "chest rising", "unconscious person"],
+        "he": ["בדיקת נשימה", "האם הוא נושם", "להקשיב לנשימה", "לבדוק נשימה", "החזה עולה", "אדם מחוסר הכרה"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/check-breathing.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "unreviewed_prototype",
+      "animationStyle": "local"
+    },
+    {
+      "id": "check-response",
+      "title": "Check responsiveness",
+      "titleHe": "בדיקת הכרה",
+      "description": {
+        "en": "A rescuer kneels next to a person lying on the ground, puts both hands on the person's shoulders and taps or gently shakes them while speaking.",
+        "he": "מציל כורע ליד אדם ששוכב על הרצפה, מניח את שתי הידיים על כתפיו ומנער אותן בעדינות תוך כדי דיבור אליו."
+      },
+      "semanticFeatures": {
+        "action": "Tap or gently shake the shoulders and speak to the person to check whether there is a response.",
+        "entities": "A person lying on the ground, a kneeling rescuer, both shoulders.",
+        "direction": "The rescuer's hands move down onto the shoulders and shake them slightly."
+      },
+      "tags": {
+        "en": ["check responsiveness", "check consciousness", "are you okay", "tap the shoulders", "no response", "unresponsive", "shake gently"],
+        "he": ["בדיקת הכרה", "האם הוא מגיב", "אתה שומע אותי", "לנער את הכתפיים", "אין תגובה", "מחוסר הכרה"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/check-response.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "unreviewed_prototype",
+      "animationStyle": "local"
+    },
+    {
+      "id": "recovery-position",
+      "title": "Recovery position",
+      "titleHe": "תנוחת התאוששות",
+      "description": {
+        "en": "A person lying on their back is rolled onto one side, with the upper leg bent forward and one arm bent under the head, ending in a stable side-lying position.",
+        "he": "אדם ששוכב על הגב מתגלגל לצד אחד, הרגל העליונה כפופה קדימה ויד אחת כפופה מתחת לראש, עד לתנוחת שכיבה יציבה על הצד."
+      },
+      "semanticFeatures": {
+        "action": "Roll a person onto their side and bend the upper leg and one arm so the body stays stable on its side.",
+        "entities": "A person on their side, a bent upper leg, a bent arm under the head.",
+        "direction": "The body turns from lying on the back to lying on one side."
+      },
+      "tags": {
+        "en": ["recovery position", "side lying position", "roll onto the side", "stable side position", "bent knee", "protect the airway"],
+        "he": ["תנוחת התאוששות", "שכיבה על הצד", "לגלגל על הצד", "תנוחה יציבה על הצד", "ברך כפופה"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/recovery-position.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "unreviewed_prototype",
+      "animationStyle": "focus"
+    },
+    {
+      "id": "aed",
+      "title": "Identify or bring a Lifeline-style AED",
+      "titleHe": "זיהוי דפיברילטור צהוב",
+      "description": {
+        "en": "A yellow portable defibrillator (AED) with a carry handle and a lid stands on its own, shown as a product illustration so it can be recognized.",
+        "he": "מכשיר דפיברילטור נייד (AED) צהוב עם ידית נשיאה ומכסה, מוצג לבדו כדי לזהות אותו."
+      },
+      "semanticFeatures": {
+        "action": "Recognize a yellow AED defibrillator and bring the device to the scene.",
+        "entities": "A yellow AED defibrillator device, its carry handle and lid."
+      },
+      "tags": {
+        "en": ["AED", "defibrillator", "yellow defibrillator", "bring the AED", "find an AED", "automated external defibrillator"],
+        "he": ["דפיברילטור", "דפיברילטור צהוב", "הבאת דפיברילטור", "למצוא דפיברילטור", "מכשיר הלם"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/aed.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "unreviewed_prototype",
+      "animationStyle": "slow_zoom",
+      "note": "AI-generated visual based on the user-provided Defibtech Lifeline reference and manufacturer description. Equipment identification only; not an official manufacturer photo or directions for operation.",
+      "reference": "https://www.defibtech.com/products/lifeline-aed/"
+    },
+    {
+      "id": "bleeding",
+      "title": "Bleeding control",
+      "titleHe": "עצירת דימום",
+      "description": {
+        "en": "A hand presses a folded gauze pad hard onto a bleeding wound on a limb and keeps direct pressure on the wound.",
+        "he": "יד לוחצת פד גזה מקופל בחוזקה על פצע מדמם בגפה, בלחיצה ישירה על הפצע."
+      },
+      "semanticFeatures": {
+        "action": "Stop the bleeding: press a gauze pad hard on the wound and keep direct pressure.",
+        "entities": "A bleeding wound on a limb, folded gauze and a pressing hand.",
+        "direction": "Pressure is pushed down onto the wound."
+      },
+      "tags": {
+        "en": ["bleeding", "stop the bleeding", "direct pressure", "gauze pad", "dressing", "press on the wound", "bandage"],
+        "he": ["דימום", "עצירת דימום", "לחץ ישיר", "תחבושת", "גזה", "ללחוץ על הפצע"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/bleeding.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "unreviewed_prototype",
+      "animationStyle": "focus"
+    },
+    {
+      "id": "choking",
+      "title": "Abdominal thrust motion (training mannequin)",
+      "titleHe": "חנק – המחשת לחיצות בטן",
+      "description": {
+        "en": "A rescuer stands behind a training mannequin with clasped hands on its upper abdomen and pulls inward and upward again and again.",
+        "he": "מציל עומד מאחורי בובת אימון, ידיים שלובות על הבטן העליונה, ודוחף פנימה והמעלה שוב ושוב."
+      },
+      "semanticFeatures": {
+        "action": "Abdominal thrusts: stand behind the person and pull clasped hands inward and upward on the upper abdomen.",
+        "entities": "A training mannequin and clasped hands at the upper abdomen.",
+        "direction": "The hands pull inward and upward toward the rescuer."
+      },
+      "tags": {
+        "en": ["choking", "abdominal thrusts", "push on the abdomen", "clasped hands", "training mannequin"],
+        "he": ["חנק", "דחיקות בטן", "לחיצות בטן", "היימליך", "ידיים שלובות"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/choking.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "unreviewed_prototype",
+      "animationStyle": "two_keyframe_local_motion",
+      "note": "Only abdominal thrust segment, not the complete choking protocol. Not medically validated."
+    },
+    {
+      "id": "burn-cooling",
+      "title": "Burn cooling",
+      "titleHe": "קירור כווייה",
+      "description": {
+        "en": "Cool running water from a tap pours over a burned hand and forearm that is held under the stream.",
+        "he": "מים קרים זורמים מהברז על יד ואמה שרופות המוחזקות מתחת לזרם."
+      },
+      "semanticFeatures": {
+        "action": "Cool the burn: hold the burned skin under cool running water from the tap.",
+        "entities": "A tap with running water and a burned hand and forearm.",
+        "direction": "Water flows down over the burned skin."
+      },
+      "tags": {
+        "en": ["burn", "cool the burn", "running water", "cool water", "tap water", "burned hand", "scald"],
+        "he": ["כוויה", "כווייה", "קירור כווייה", "מים קרים", "מים זורמים", "כוויה ביד"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/burn-cooling.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "unreviewed_prototype",
+      "animationStyle": "water"
+    },
+    {
+      "id": "open-door",
+      "title": "Open the door",
+      "titleHe": "פתיחת דלת לצוות חירום",
+      "description": {
+        "en": "A person pulls a door open and keeps holding it open so that other people can walk in.",
+        "he": "אדם פותח דלת ומחזיק אותה פתוחה כדי שאחרים יוכלו להיכנס."
+      },
+      "semanticFeatures": {
+        "action": "Open the door and hold it open so responders can enter the building.",
+        "entities": "A door held open by a person and an open doorway."
+      },
+      "tags": {
+        "en": ["open the door", "hold the door open", "unlock the entrance", "clear the doorway", "let them in"],
+        "he": ["פתיחת דלת", "להחזיק את הדלת פתוחה", "לפנות את הפתח", "כניסה לבניין"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/open-door.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "not_medical_instruction",
+      "animationStyle": "local"
+    },
+    {
+      "id": "first-aid-kit",
+      "title": "Bring first aid kit",
+      "titleHe": "הבאת ערכת עזרה ראשונה",
+      "description": {
+        "en": "A closed first aid kit box marked with a cross is picked up and carried to another place.",
+        "he": "קופסת ערכת עזרה ראשונה סגורה עם סימון צלב נישאת אל מקום אחר."
+      },
+      "semanticFeatures": {
+        "action": "Bring the first aid kit: pick up the kit and carry it to the person.",
+        "entities": "A first aid kit box with a cross symbol and a carrying hand."
+      },
+      "tags": {
+        "en": ["first aid kit", "bring the kit", "medical supplies", "first aid box", "bandages"],
+        "he": ["ערכת עזרה ראשונה", "הבאת ערכה", "ציוד רפואי", "תחבושות"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/first-aid-kit.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "not_medical_instruction",
+      "animationStyle": "local"
+    },
+    {
+      "id": "move-to-safety",
+      "title": "Move to safety",
+      "titleHe": "מעבר למקום בטוח",
+      "description": {
+        "en": "A person moves away from a dangerous area toward an open, clear space and stops there.",
+        "he": "אדם מתרחק מאזור מסוכן אל שטח פתוח ופנוי ונעצר שם."
+      },
+      "semanticFeatures": {
+        "action": "Move away from the danger to a safe place and stay there.",
+        "entities": "A dangerous area and a safe open space.",
+        "direction": "Movement goes away from the danger toward the safe area."
+      },
+      "tags": {
+        "en": ["move to safety", "get away", "safe place", "leave the danger", "move away from the hazard", "stand back"],
+        "he": ["מעבר למקום בטוח", "מקום בטוח", "להתרחק", "לצאת מהאזור המסוכן"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/move-to-safety.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "not_medical_instruction",
+      "animationStyle": "zoom"
+    },
+    {
+      "id": "share-location",
+      "title": "Share location",
+      "titleHe": "שיתוף מיקום",
+      "description": {
+        "en": "A hand holds a phone showing a map with a location pin, and the position is sent so the pin appears on the map.",
+        "he": "יד מחזיקה טלפון עם מפה וסיכת מיקום, והמיקום נשלח כך שהנקודה מופיעה על המפה."
+      },
+      "semanticFeatures": {
+        "action": "Share the location: open the map on the phone and send the current position.",
+        "entities": "A map on a phone screen, a location pin and a shared position."
+      },
+      "tags": {
+        "en": ["share location", "send my location", "GPS location", "map pin", "current position", "where I am"],
+        "he": ["שיתוף מיקום", "לשלוח מיקום", "מיקום נוכחי", "מפה", "סיכת מיקום"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/share-location.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "not_medical_instruction",
+      "animationStyle": "location"
+    },
+    {
+      "id": "wait-for-instruction",
+      "title": "Wait for instructions",
+      "titleHe": "המתנה להנחיה",
+      "description": {
+        "en": "A person stands still beside a phone and waits for the next instruction, with a clock-like waiting indicator.",
+        "he": "אדם עומד במקום ליד טלפון וממתין להנחיה הבאה, עם סימן המתנה."
+      },
+      "semanticFeatures": {
+        "action": "Wait for the next instruction: stay in place and hold on.",
+        "entities": "A person standing still, a phone and a waiting indicator."
+      },
+      "tags": {
+        "en": ["wait", "wait for instructions", "stay on the line", "hold on", "next instruction", "dispatcher"],
+        "he": ["המתנה", "המתן להנחיה", "להישאר על הקו", "הנחיה הבאה", "מוקדנית"]
+      },
+      "mediaType": "animation",
+      "mediaPath": "/media/animations/wait-for-instruction.svg",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "not_medical_instruction",
+      "animationStyle": "waiting"
     }
   ]
 }

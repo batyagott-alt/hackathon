@@ -128,6 +128,17 @@ video.visual-guide__media {
   height: 17px;
 }
 
+.visual-guide__medical-warning {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid #d88a36;
+  border-radius: 10px;
+  color: #683d0c;
+  background: #fff3df;
+  font-size: 14px;
+  font-weight: 650;
+}
+
 @media (max-width: 800px) {
   .visual-guide__canvas {
     min-height: 270px;

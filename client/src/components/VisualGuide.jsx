@@ -44,14 +44,20 @@ function VisualGuide({ media, altText }) {
   const linkDetails = media.linkDetails && typeof media.linkDetails === "object"
     ? media.linkDetails
     : {};
+  const medicalReviewWarning =
+    media.medicalReviewWarning ||
+    (media.medicalReviewStatus === "unreviewed_prototype"
+      ? "Unreviewed prototype medical visual. Not clinically validated; for demonstration only. Follow dispatcher instructions, not this animation alone."
+      : null);
 
   return (
-    <div className="visual-guide__canvas">
-      {mediaFailed ? (
-        <p className="visual-guide__media-error" role="alert">
-          The visual is currently unavailable.
+    <>
+      {medicalReviewWarning && (
+        <p className="visual-guide__medical-warning" role="alert">
+          {medicalReviewWarning}
         </p>
-      ) : media.mediaType === "link" ? (
+      )}
+      {media.mediaType === "link" ? (
         <article className="visual-guide__link-card" aria-label={linkDetails.title || "External locator"}>
           <div className="visual-guide__link-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none">
@@ -81,25 +87,33 @@ function VisualGuide({ media, altText }) {
             </svg>
           </a>
         </article>
-      ) : media.mediaType === "video" ? (
-        <video
-          className="visual-guide__media"
-          src={media.mediaUrl}
-          aria-label={accessibleName}
-          onError={() => setFailedMediaUrl(media.mediaUrl)}
-          controls
-          playsInline
-          preload="metadata"
-        />
       ) : (
-        <img
-          className="visual-guide__media"
-          src={media.mediaUrl}
-          alt={accessibleName}
-          onError={() => setFailedMediaUrl(media.mediaUrl)}
-        />
+        <div className="visual-guide__canvas">
+          {mediaFailed ? (
+            <p className="visual-guide__media-error" role="alert">
+              The visual is currently unavailable.
+            </p>
+          ) : media.mediaType === "video" ? (
+            <video
+              className="visual-guide__media"
+              src={media.mediaUrl}
+              aria-label={accessibleName}
+              onError={() => setFailedMediaUrl(media.mediaUrl)}
+              controls
+              playsInline
+              preload="metadata"
+            />
+          ) : (
+            <img
+              className="visual-guide__media"
+              src={media.mediaUrl}
+              alt={accessibleName}
+              onError={() => setFailedMediaUrl(media.mediaUrl)}
+            />
+          )}
+        </div>
       )}
-    </div>
+    </>
   );
 }
 

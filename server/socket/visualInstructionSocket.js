@@ -133,6 +133,72 @@ function registerVisualInstructionSocketHandlers(
       }
     });
 
+    socket.on("visual:cpr:monitor:get", (payload, acknowledge) => {
+      const respond = typeof acknowledge === "function" ? acknowledge : () => {};
+      const participant = socket.data.participant;
+      if (!participant) {
+        respond(createSocketError("NOT_A_PARTICIPANT", "Join a room first."));
+        return;
+      }
+      if (typeof payload?.instructionId !== "string" || payload.instructionId.trim() === "") {
+        respond(createSocketError("INVALID_INSTRUCTION", "A valid instruction ID is required."));
+        return;
+      }
+
+      try {
+        const state = coordinator.getCPRMonitorState(
+          participant.sessionId,
+          payload.instructionId
+        );
+        respond({
+          ok: true,
+          sessionId: participant.sessionId,
+          instructionId: payload.instructionId,
+          state
+        });
+      } catch (requestError) {
+        respond(
+          createSocketError(
+            requestError.code || "INTERNAL_ERROR",
+            requestError.message || "Could not load the CPR monitor state."
+          )
+        );
+      }
+    });
+
+    socket.on("visual:cpr:monitor:reset", async (payload, acknowledge) => {
+      const respond = typeof acknowledge === "function" ? acknowledge : () => {};
+      const { participant, error } = getDispatcherParticipant(socket, roomService);
+      if (error) {
+        respond(error);
+        return;
+      }
+      if (typeof payload?.instructionId !== "string" || payload.instructionId.trim() === "") {
+        respond(createSocketError("INVALID_INSTRUCTION", "A valid instruction ID is required."));
+        return;
+      }
+
+      try {
+        const state = await coordinator.resetCPRMonitorTimer(
+          participant.sessionId,
+          payload.instructionId
+        );
+        respond({
+          ok: true,
+          sessionId: participant.sessionId,
+          instructionId: payload.instructionId,
+          state
+        });
+      } catch (requestError) {
+        respond(
+          createSocketError(
+            requestError.code || "INTERNAL_ERROR",
+            requestError.message || "Could not reset the CPR monitor timer."
+          )
+        );
+      }
+    });
+
     socket.on("disconnect", () => {
       const participant = socket.data.participant;
       if (participant) {

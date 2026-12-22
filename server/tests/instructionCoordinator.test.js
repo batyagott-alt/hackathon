@@ -16,14 +16,22 @@ function createDeferred() {
   return { promise, resolve };
 }
 
-function createMatch(sessionId, instructionId, mediaId = `media-${instructionId}`) {
+function createMatch(
+  sessionId,
+  instructionId,
+  mediaId = `media-${instructionId}`,
+  safety = {}
+) {
   return {
     sessionId,
     instructionId,
     mediaId,
     mediaUrl: `/media/animations/${mediaId}.svg`,
     mediaType: "animation",
-    similarityScore: 0.9
+    similarityScore: 0.9,
+    requiresDispatcherApproval: false,
+    medicalReviewStatus: "not_medical_instruction",
+    ...safety
   };
 }
 
@@ -31,7 +39,8 @@ function createCoordinatorHarness({
   results,
   matcher,
   onMatchingError,
-  allowAutomaticMode = false
+  allowAutomaticMode = false,
+  allowUnreviewedMedicalPrototypes = false
 } = {}) {
   const emissions = [];
   const cleanedSessions = [];
@@ -56,6 +65,7 @@ function createCoordinatorHarness({
       return activeSessions.has(sessionId) ? "active" : "ended";
     },
     allowAutomaticMode,
+    allowUnreviewedMedicalPrototypes,
     emitToRole(sessionId, role, event, payload) {
       emissions.push({ sessionId, role, event, payload });
     },
@@ -147,6 +157,253 @@ test("automatic mode requires explicit demo-server configuration", async () => {
     { code: "AUTOMATIC_MODE_DISABLED" }
   );
   assert.equal(harness.coordinator.getMode("session-a"), "controlled");
+});
+
+test("dispatcher-required non-medical visuals stay available for approval in automatic mode", async () => {
+  const harness = createCoordinatorHarness({
+    allowAutomaticMode: true,
+    results: [matchResult("instruction-open-door", "Open the door for the team.")],
+    matcher: ({ sessionId, instructionId }) =>
+      createMatch(sessionId, instructionId, "open-door", {
+        requiresDispatcherApproval: true
+      })
+  });
+  const { coordinator, emissions } = harness;
+
+  await coordinator.setMode("session-a", "automatic");
+  const result = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+
+  assert.equal(result.visualStatus, "pending");
+  assert.deepEqual(
+    emissions.map(({ role, event }) => ({ role, event })),
+    [{ role: "dispatcher", event: "visual:proposal" }]
+  );
+  await coordinator.approve("session-a", "instruction-open-door");
+  assert.equal(emissions.at(-1).event, "visual:display");
+  assert.equal(emissions.at(-1).payload.mediaId, "open-door");
+  assert.equal(
+    emissions.at(-1).payload.mediaUrl,
+    "/media/animations/open-door.svg"
+  );
+});
+
+test("AED locator matches as a secure link and remains dispatcher-approval gated", async () => {
+  const harness = createCoordinatorHarness({
+    results: [matchResult("instruction-aed", "Find an AED.")],
+    matcher: ({ sessionId, instructionId }) => ({
+      ...createMatch(sessionId, instructionId, "aed-locator", {
+        requiresDispatcherApproval: true,
+        medicalReviewStatus: "not_medical_instruction"
+      }),
+      mediaUrl: "https://defi.co.il/",
+      mediaType: "link",
+      linkDetails: { coverageLabel: "Israel only" }
+    })
+  });
+  const { coordinator, emissions } = harness;
+
+  const result = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+
+  assert.equal(result.visualStatus, "pending");
+  assert.equal(emissions.at(-1).role, "dispatcher");
+  assert.equal(emissions.at(-1).event, "visual:proposal");
+  assert.equal(emissions.at(-1).payload.mediaType, "link");
+  assert.equal(emissions.at(-1).payload.requiresDispatcherApproval, true);
+  assert.equal(
+    emissions.some(({ event }) => event === "visual:display"),
+    false
+  );
+
+  await coordinator.approve("session-a", "instruction-aed");
+  assert.equal(emissions.at(-1).event, "visual:display");
+  assert.equal(emissions.at(-1).payload.mediaUrl, "https://defi.co.il/");
+  await coordinator.cancelVisualization("session-a", "instruction-aed");
+  assert.equal(emissions.at(-2).event, "visual:clear");
+  assert.equal(emissions.at(-1).event, "visual:cancelled");
+});
+
+test("unreviewed medical prototypes are blocked unless designated and dispatcher-approved", async () => {
+  const medicalMatch = ({ sessionId, instructionId }) =>
+    createMatch(sessionId, instructionId, "cpr", {
+      requiresDispatcherApproval: true,
+      medicalReviewStatus: "unreviewed_prototype"
+    });
+  const blocked = createCoordinatorHarness({
+    results: [matchResult("instruction-cpr")],
+    matcher: medicalMatch
+  });
+  const blockedResult = await blocked.coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(blockedResult.visualStatus, "blocked");
+  assert.equal(
+    blocked.emissions.some(({ event }) =>
+      ["visual:proposal", "visual:display"].includes(event)
+    ),
+    false
+  );
+
+  const prototype = createCoordinatorHarness({
+    allowAutomaticMode: true,
+    allowUnreviewedMedicalPrototypes: true,
+    results: [matchResult("instruction-cpr")],
+    matcher: medicalMatch
+  });
+  const prototypeResult = await prototype.coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  const proposal = prototype.emissions.find(
+    ({ event }) => event === "visual:proposal"
+  );
+  assert.equal(prototypeResult.visualStatus, "pending");
+  assert.match(proposal.payload.medicalReviewWarning, /not clinically validated/i);
+  assert.equal(
+    prototype.emissions.some(({ event }) => event === "visual:display"),
+    false
+  );
+  await assert.rejects(
+    prototype.coordinator.setMode("session-a", "automatic"),
+    { code: "MEDICAL_PROTOTYPE_REQUIRES_CONTROLLED_MODE" }
+  );
+  await prototype.coordinator.approve("session-a", "instruction-cpr");
+  assert.equal(prototype.emissions.at(-1).event, "visual:display");
+  assert.equal(
+    prototype.emissions.at(-1).payload.medicalReviewWarning,
+    proposal.payload.medicalReviewWarning
+  );
+
+  const automatic = createCoordinatorHarness({
+    allowAutomaticMode: true,
+    allowUnreviewedMedicalPrototypes: true,
+    results: [matchResult("instruction-auto-cpr")],
+    matcher: medicalMatch
+  });
+  await automatic.coordinator.setMode("session-a", "automatic");
+  const automaticResult = await automatic.coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(automaticResult.visualStatus, "blocked");
+  assert.equal(
+    automatic.emissions.some(({ event }) => event === "visual:display"),
+    false
+  );
+});
+
+test("approved CPR prototype monitor state is session-scoped, resettable, and cleared on cancellation", async () => {
+  const harness = createCoordinatorHarness({
+    allowUnreviewedMedicalPrototypes: true,
+    results: [
+      matchResult("instruction-cpr"),
+      matchResult("instruction-cpr-end")
+    ],
+    matcher: ({ sessionId, instructionId }) =>
+      createMatch(sessionId, instructionId, "cpr", {
+        mediaUrl: "/media/animations/cpr.svg",
+        requiresDispatcherApproval: true,
+        medicalReviewStatus: "unreviewed_prototype"
+      })
+  });
+  const { activeSessions, coordinator, emissions } = harness;
+  activeSessions.add("session-b");
+
+  const result = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(result.visualStatus, "pending");
+  assert.equal(coordinator.getCPRMonitorState("session-a", "instruction-cpr"), null);
+  assert.equal(
+    emissions.some(({ event }) => event === "visual:cpr:monitor"),
+    false
+  );
+
+  await coordinator.approve("session-a", "instruction-cpr");
+  const monitorEvents = emissions.filter(({ event }) => event === "visual:cpr:monitor");
+  assert.deepEqual(monitorEvents.map(({ role }) => role), ["dispatcher", "citizen"]);
+  const initialState = monitorEvents[0].payload.state;
+  assert.equal(initialState.sessionId, "session-a");
+  assert.equal(initialState.instructionId, "instruction-cpr");
+  assert.equal(
+    coordinator.getCPRMonitorState("session-b", "instruction-cpr"),
+    null
+  );
+  await assert.rejects(
+    coordinator.resetCPRMonitorTimer("session-b", "instruction-cpr"),
+    { code: "CPR_MONITOR_RESET_NOT_AVAILABLE" }
+  );
+
+  const resetState = await coordinator.resetCPRMonitorTimer(
+    "session-a",
+    "instruction-cpr"
+  );
+  assert.ok(resetState.timerStartedAt >= initialState.timerStartedAt);
+  assert.equal(resetState.beatStartedAt, initialState.beatStartedAt);
+  assert.deepEqual(emissions.at(-1).payload.state, resetState);
+
+  await coordinator.cancelVisualization("session-a", "instruction-cpr");
+  assert.equal(coordinator.getCPRMonitorState("session-a", "instruction-cpr"), null);
+  const clearedMonitorEvents = emissions
+    .filter(({ event, payload }) =>
+      event === "visual:cpr:monitor" && payload.state === null
+    );
+  assert.deepEqual(clearedMonitorEvents.map(({ role }) => role), [
+    "dispatcher",
+    "citizen"
+  ]);
+
+  await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  await coordinator.approve("session-a", "instruction-cpr-end");
+  assert.ok(coordinator.getCPRMonitorState("session-a", "instruction-cpr-end"));
+  await coordinator.closeSession("session-a", "call-ended");
+  assert.equal(
+    coordinator.getCPRMonitorState("session-a", "instruction-cpr-end"),
+    null
+  );
+  const endCleared = emissions
+    .filter(({ event, payload }) =>
+      event === "visual:cpr:monitor" &&
+      payload.instructionId === "instruction-cpr-end" &&
+      payload.state === null
+    );
+  assert.deepEqual(endCleared.map(({ role }) => role), [
+    "dispatcher",
+    "citizen"
+  ]);
+});
+
+test("matches missing server safety metadata are never published", async () => {
+  const harness = createCoordinatorHarness({
+    results: [matchResult("instruction-unclassified")],
+    onMatchingError() {},
+    matcher: ({ sessionId, instructionId }) => ({
+      ...createMatch(sessionId, instructionId),
+      medicalReviewStatus: undefined
+    })
+  });
+  const result = await harness.coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+
+  assert.equal(result.visualStatus, "unavailable");
+  assert.equal(
+    harness.emissions.some(({ event }) =>
+      ["visual:proposal", "visual:display"].includes(event)
+    ),
+    false
+  );
 });
 
 test("late match results for a replaced instruction are discarded", async () => {
@@ -396,11 +653,23 @@ test("visual socket controls require an authenticated dispatcher and accept no c
   };
   const coordinator = {
     getMode: () => "controlled",
+    getCPRMonitorState: (sessionId, instructionId) => ({
+      sessionId,
+      instructionId,
+      timerStartedAt: 100,
+      beatStartedAt: 100
+    }),
     setMode: async (sessionId, mode) => ({ sessionId, mode }),
     approve: async (sessionId, instructionId) => ({ sessionId, instructionId }),
     cancelVisualization: async (sessionId, instructionId) => ({
       sessionId,
       instructionId
+    }),
+    resetCPRMonitorTimer: async (sessionId, instructionId) => ({
+      sessionId,
+      instructionId,
+      timerStartedAt: 200,
+      beatStartedAt: 100
     }),
     closeSession(sessionId, reason) {
       calls.push({ sessionId, reason });
@@ -445,6 +714,35 @@ test("visual socket controls require an authenticated dispatcher and accept no c
     unauthenticated.receive("visual:mode:set", { mode: "automatic" }, resolve);
   });
   assert.equal(unauthenticatedMode.error.code, "NOT_A_PARTICIPANT");
+
+  const monitorState = await new Promise((resolve) => {
+    citizen.receive(
+      "visual:cpr:monitor:get",
+      { instructionId: "instruction-1" },
+      resolve
+    );
+  });
+  assert.equal(monitorState.ok, true);
+  assert.equal(monitorState.sessionId, "session-a");
+
+  const citizenReset = await new Promise((resolve) => {
+    citizen.receive(
+      "visual:cpr:monitor:reset",
+      { instructionId: "instruction-1" },
+      resolve
+    );
+  });
+  assert.equal(citizenReset.error.code, "DISPATCHER_REQUIRED");
+
+  const dispatcherReset = await new Promise((resolve) => {
+    dispatcher.receive(
+      "visual:cpr:monitor:reset",
+      { instructionId: "instruction-1" },
+      resolve
+    );
+  });
+  assert.equal(dispatcherReset.ok, true);
+  assert.equal(dispatcherReset.state.timerStartedAt, 200);
 
   assert.equal(dispatcher.handlers.has("transcript"), false);
   assert.equal(dispatcher.handlers.has("transcript:event"), false);

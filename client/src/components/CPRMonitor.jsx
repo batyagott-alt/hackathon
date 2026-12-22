@@ -9,7 +9,7 @@ import {
 } from "../preview/cprMonitorState.js";
 import "./CPRMonitor.css";
 
-function CPRMonitor({ visual, state, speaker, onResetTimer }) {
+function CPRMonitor({ visual, state, speaker, onResetTimer, monitorError = "" }) {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [pulseVersion, setPulseVersion] = useState(0);
   const [metronomeEnabled, setMetronomeEnabled] = useState(false);
@@ -131,6 +131,12 @@ function CPRMonitor({ visual, state, speaker, onResetTimer }) {
       </div>
 
       <div className="cpr-monitor__readout">
+        {visual.medicalReviewStatus === "unreviewed_prototype" && (
+          <p className="cpr-monitor__medical-warning" role="alert">
+            {visual.medicalReviewWarning
+              || "Unreviewed prototype medical visual. Not clinically validated; for demonstration only. Follow dispatcher instructions, not this animation alone."}
+          </p>
+        )}
         <p className="cpr-monitor__label">DEMO ELAPSED TIME</p>
         <time className="cpr-monitor__time" dir="ltr" aria-live="off">
           {formatCPRTime(elapsedMs)}
@@ -165,6 +171,9 @@ function CPRMonitor({ visual, state, speaker, onResetTimer }) {
         )}
         {isDispatcher && metronomeError && (
           <p className="cpr-monitor__error" role="alert">{metronomeError}</p>
+        )}
+        {isDispatcher && monitorError && (
+          <p className="cpr-monitor__error" role="alert">{monitorError}</p>
         )}
       </div>
     </div>

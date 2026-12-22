@@ -17,7 +17,7 @@ for unexpected disconnects or missing acknowledgements.
 
 ## Local audio receiver
 
-Stop the regular server and run `cd server`, then `npm run dev:audio-receiver`. This starts the same local room and Socket.IO server with a temporary receiver for `audio:start`, `audio:chunk`, and `audio:end`. The receiver verifies speaker identity, chunk size, sequence continuity, and stream endings, and prints metadata summaries only after the room ends or an unexpected disconnect occurs. Its report distinguishes normal completion from missing audio-end events. It never saves or logs audio content. Start the client normally and test with a dispatcher and a citizen in two browser windows.
+Stop the regular server and run `cd server`, then `npm run dev:audio-receiver`. This starts the same local room and Socket.IO server with a temporary receiver for `audio:start`, `audio:chunk`, and `audio:end`. In the regular server, `audio:end` may include the server-issued `streamId` so a retry closes only the stream that originally started. The receiver verifies speaker identity, chunk size, sequence continuity, and stream endings, and prints metadata summaries only after the room ends or an unexpected disconnect occurs. Its report distinguishes normal completion from missing audio-end events. It never saves or logs audio content. Start the client normally and test with a dispatcher and a citizen in two browser windows.
 
 The client uses a public STUN server by default. Override the ICE configuration in `client/.env.local`, for example:
 
