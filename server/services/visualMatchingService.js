@@ -366,6 +366,8 @@ async function matchVisualInstruction({ sessionId, instructionId, text }) {
     mediaId: match.id,
     mediaUrl: match.mediaPath,
     mediaType: match.mediaType,
+    requiresDispatcherApproval: match.requiresDispatcherApproval,
+    medicalReviewStatus: match.medicalReviewStatus,
     similarityScore: Number.isFinite(match.similarity)
       ? match.similarity
       : null,

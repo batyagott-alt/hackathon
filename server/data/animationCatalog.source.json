@@ -1,0 +1,223 @@
+[
+  {
+    "id": "cpr",
+    "title": "Chest compressions",
+    "titleHe": "עיסויי חזה",
+    "tags": [
+      "CPR",
+      "chest compressions",
+      "עיסויי חזה",
+      "החייאה"
+    ],
+    "file": "animations/cpr.svg",
+    "suggestedClientPath": "/media/animations/cpr.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "unreviewed_prototype",
+    "animationStyle": "existing"
+  },
+  {
+    "id": "check-breathing",
+    "title": "Check breathing",
+    "titleHe": "בדיקת נשימה",
+    "tags": [
+      "breathing",
+      "check breathing",
+      "בדיקת נשימה"
+    ],
+    "file": "animations/check-breathing.svg",
+    "suggestedClientPath": "/media/animations/check-breathing.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "unreviewed_prototype",
+    "animationStyle": "local"
+  },
+  {
+    "id": "check-response",
+    "title": "Check responsiveness",
+    "titleHe": "בדיקת הכרה",
+    "tags": [
+      "responsive",
+      "consciousness",
+      "בדיקת הכרה",
+      "תגובה"
+    ],
+    "file": "animations/check-response.svg",
+    "suggestedClientPath": "/media/animations/check-response.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "unreviewed_prototype",
+    "animationStyle": "local"
+  },
+  {
+    "id": "recovery-position",
+    "title": "Recovery position",
+    "titleHe": "תנוחת התאוששות",
+    "tags": [
+      "recovery position",
+      "side lying",
+      "תנוחת התאוששות"
+    ],
+    "file": "animations/recovery-position.svg",
+    "suggestedClientPath": "/media/animations/recovery-position.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "unreviewed_prototype",
+    "animationStyle": "focus"
+  },
+  {
+    "id": "aed",
+    "title": "Identify or bring a Lifeline-style AED",
+    "titleHe": "זיהוי דפיברילטור צהוב",
+    "tags": [
+      "find AED",
+      "bring AED",
+      "דפיברילטור",
+      "הבאת דפיברילטור"
+    ],
+    "file": "animations/aed.svg",
+    "suggestedClientPath": "/media/animations/aed.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "unreviewed_prototype",
+    "animationStyle": "slow_zoom",
+    "note": "AI-generated visual based on the user-provided Defibtech Lifeline reference and manufacturer description. Equipment identification only; not an official manufacturer photo or directions for operation.",
+    "reference": "https://www.defibtech.com/products/lifeline-aed/"
+  },
+  {
+    "id": "bleeding",
+    "title": "Bleeding control",
+    "titleHe": "עצירת דימום",
+    "tags": [
+      "bleeding",
+      "pressure",
+      "gauze",
+      "דימום",
+      "תחבושת"
+    ],
+    "file": "animations/bleeding.svg",
+    "suggestedClientPath": "/media/animations/bleeding.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "unreviewed_prototype",
+    "animationStyle": "focus"
+  },
+  {
+    "id": "choking",
+    "title": "Abdominal thrust motion (training mannequin)",
+    "titleHe": "חנק – המחשת לחיצות בטן",
+    "tags": [
+      "abdominal thrusts",
+      "לחיצות בטן",
+      "דחיקות בטן"
+    ],
+    "file": "animations/choking.svg",
+    "suggestedClientPath": "/media/animations/choking.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "unreviewed_prototype",
+    "animationStyle": "two_keyframe_local_motion",
+    "note": "Only abdominal thrust segment, not the complete choking protocol. Not medically validated."
+  },
+  {
+    "id": "burn-cooling",
+    "title": "Burn cooling",
+    "titleHe": "קירור כווייה",
+    "tags": [
+      "burn",
+      "water",
+      "כוויה",
+      "כווייה"
+    ],
+    "file": "animations/burn-cooling.svg",
+    "suggestedClientPath": "/media/animations/burn-cooling.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "unreviewed_prototype",
+    "animationStyle": "water"
+  },
+  {
+    "id": "open-door",
+    "title": "Open the door",
+    "titleHe": "פתיחת דלת לצוות חירום",
+    "tags": [
+      "door",
+      "entrance",
+      "פתח דלת",
+      "פתיחת דלת"
+    ],
+    "file": "animations/open-door.svg",
+    "suggestedClientPath": "/media/animations/open-door.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "not_medical_instruction",
+    "animationStyle": "local"
+  },
+  {
+    "id": "first-aid-kit",
+    "title": "Bring first aid kit",
+    "titleHe": "הבאת ערכת עזרה ראשונה",
+    "tags": [
+      "first aid kit",
+      "medical supplies",
+      "ערכת עזרה ראשונה"
+    ],
+    "file": "animations/first-aid-kit.svg",
+    "suggestedClientPath": "/media/animations/first-aid-kit.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "not_medical_instruction",
+    "animationStyle": "local"
+  },
+  {
+    "id": "move-to-safety",
+    "title": "Move to safety",
+    "titleHe": "מעבר למקום בטוח",
+    "tags": [
+      "safe place",
+      "move away",
+      "מקום בטוח",
+      "התרחקות"
+    ],
+    "file": "animations/move-to-safety.svg",
+    "suggestedClientPath": "/media/animations/move-to-safety.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "not_medical_instruction",
+    "animationStyle": "zoom"
+  },
+  {
+    "id": "share-location",
+    "title": "Share location",
+    "titleHe": "שיתוף מיקום",
+    "tags": [
+      "share location",
+      "GPS",
+      "שיתוף מיקום",
+      "מיקום"
+    ],
+    "file": "animations/share-location.svg",
+    "suggestedClientPath": "/media/animations/share-location.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "not_medical_instruction",
+    "animationStyle": "location"
+  },
+  {
+    "id": "wait-for-instruction",
+    "title": "Wait for instructions",
+    "titleHe": "המתנה להנחיה",
+    "tags": [
+      "wait",
+      "dispatcher",
+      "המתנה",
+      "הנחיה הבאה"
+    ],
+    "file": "animations/wait-for-instruction.svg",
+    "suggestedClientPath": "/media/animations/wait-for-instruction.svg",
+    "mediaType": "image/svg+xml",
+    "requiresDispatcherApproval": true,
+    "medicalReviewStatus": "not_medical_instruction",
+    "animationStyle": "waiting"
+  }
+]

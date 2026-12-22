@@ -127,3 +127,32 @@ test("emits silence while muted and discards a partial pre-mute chunk", () => {
     assert.ok(decodePcm16LE(chunk).every((sample) => sample === 0));
   }
 });
+
+test("flush emits the final padded PCM chunk once and rejects later input", () => {
+  const chunks = [];
+  const input = createSignal(48000, 0.15, 440);
+  const resampler = new StreamingPcmResampler({
+    inputSampleRate: 48000,
+    onChunk: (chunk) => chunks.push(chunk)
+  });
+
+  resampler.process([input]);
+  assert.equal(chunks.length, 1);
+  assert.equal(resampler.flush(), true);
+  assert.equal(chunks.length, 2);
+  assert.ok(chunks.every((chunk) => chunk.byteLength === 3200));
+  assert.ok(resampler.flush() === false);
+  resampler.process([input]);
+  assert.equal(chunks.length, 2);
+});
+
+test("flush does not create audio for an empty stream", () => {
+  const chunks = [];
+  const resampler = new StreamingPcmResampler({
+    inputSampleRate: 48000,
+    onChunk: (chunk) => chunks.push(chunk)
+  });
+
+  assert.equal(resampler.flush(), false);
+  assert.deepEqual(chunks, []);
+});

@@ -318,6 +318,8 @@ test("server integration isolates rooms and coordinates final transcripts and cl
         mediaId: `mock-media-${instructionId}`,
         mediaUrl: `/mock/${instructionId}.svg`,
         mediaType: "animation",
+        requiresDispatcherApproval: false,
+        medicalReviewStatus: "not_medical_instruction",
         similarityScore: 0.97
       };
     },

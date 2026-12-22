@@ -736,12 +736,20 @@ function registerTranscriptSocket(io, socket, options = {}) {
       !payload
       || payload.sessionId !== context.sessionId
       || payload.speaker !== context.speaker
+      || (payload.streamId !== undefined
+        && (typeof payload.streamId !== "string" || payload.streamId.trim() === ""))
     ) {
       acknowledge(callback, { ok: false, message: "The session and speaker did not match." });
       return;
     }
-    if (!stream) {
-      acknowledge(callback, { ok: true, alreadyStopped: true, sessionId: context.sessionId });
+    if (!stream || (payload.streamId && payload.streamId !== stream.streamId)) {
+      acknowledge(callback, {
+        ok: true,
+        alreadyStopped: true,
+        sessionId: context.sessionId,
+        ...(payload.streamId ? { streamId: payload.streamId } : {}),
+        ...(stream && payload.streamId ? { staleStream: true } : {})
+      });
       return;
     }
 
