@@ -1,4 +1,6 @@
+import CPRMonitor from "./CPRMonitor.jsx";
 import { useCallVisuals } from "../hooks/useCallVisuals.js";
+import { useCallCPRMonitor } from "../hooks/useCallCPRMonitor.js";
 import VisualGuide from "./VisualGuide.jsx";
 import "./CallVisuals.css";
 
@@ -13,6 +15,13 @@ function CitizenCallVisual({
     sessionId,
     role: "citizen",
     roomStatus
+  });
+  const cprMonitor = useCallCPRMonitor({
+    socket,
+    sessionId,
+    role: "citizen",
+    roomStatus,
+    visual: content
   });
 
   return (
@@ -32,17 +41,31 @@ function CitizenCallVisual({
       {content ? (
         <div className="call-visual-panel__content" aria-live="polite">
           {!compact && <p className="call-visual-panel__instruction">{content.text}</p>}
-          <VisualGuide
-            key={`${content.instructionId}:${content.mediaId}`}
-            media={content}
-            altText={content.text}
-          />
+          {cprMonitor.state ? (
+            <CPRMonitor
+              key={`${content.instructionId}:${content.mediaId}`}
+              visual={content}
+              state={cprMonitor.state}
+              speaker="citizen"
+            />
+          ) : (
+            <VisualGuide
+              key={`${content.instructionId}:${content.mediaId}`}
+              media={content}
+              altText={content.text}
+            />
+          )}
         </div>
       ) : (
         <p className="call-visual-panel__empty" role="status">
           {roomStatus === "active"
             ? "Waiting for visual assistance"
             : "Waiting for call connection"}
+        </p>
+      )}
+      {cprMonitor.error && (
+        <p className="call-visual-panel__status" role="alert">
+            {cprMonitor.error}
         </p>
       )}
     </section>

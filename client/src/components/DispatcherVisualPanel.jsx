@@ -1,3 +1,5 @@
+import CPRMonitor from "./CPRMonitor.jsx";
+import { useCallCPRMonitor } from "../hooks/useCallCPRMonitor.js";
 import { useCallVisuals } from "../hooks/useCallVisuals.js";
 import VisualGuide from "./VisualGuide.jsx";
 import "./CallVisuals.css";
@@ -19,6 +21,13 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
     sessionId,
     role: "dispatcher",
     roomStatus
+  });
+  const cprMonitor = useCallCPRMonitor({
+    socket,
+    sessionId,
+    role: "dispatcher",
+    roomStatus,
+    visual: displayedContent
   });
 
   const isApproved = content && approvedInstructionId === content.instructionId;
@@ -49,11 +58,22 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
         {displayedContent ? (
           <>
             <p className="call-visual-panel__instruction">{displayedContent.text}</p>
-            <VisualGuide
-              key={`${displayedContent.instructionId}:${displayedContent.mediaId}`}
-              media={displayedContent}
-              altText={displayedContent.text}
-            />
+            {cprMonitor.state ? (
+              <CPRMonitor
+                key={`${displayedContent.instructionId}:${displayedContent.mediaId}`}
+                visual={displayedContent}
+                state={cprMonitor.state}
+                speaker="dispatcher"
+                onResetTimer={cprMonitor.resetTimer}
+                monitorError={cprMonitor.error}
+              />
+            ) : (
+              <VisualGuide
+                key={`${displayedContent.instructionId}:${displayedContent.mediaId}`}
+                media={displayedContent}
+                altText={displayedContent.text}
+              />
+            )}
             <p className="call-visual-panel__status">This visual is currently shown to the citizen.</p>
           </>
         ) : (
@@ -119,6 +139,9 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
         </div>
       )}
       {!content && notice && <p className="call-visual-panel__status">{notice}</p>}
+      {cprMonitor.error && !cprMonitor.state && (
+        <p className="error-message" role="alert">{cprMonitor.error}</p>
+      )}
       {error && <p className="error-message" role="alert">{error}</p>}
     </section>
   );

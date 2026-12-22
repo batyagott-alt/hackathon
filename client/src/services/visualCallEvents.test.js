@@ -165,6 +165,31 @@ test("dispatcher proposals are room-scoped and cancellation matches the active i
   assert.equal(socket.listeners.size, 0);
 });
 
+test("citizen accepts secure locator links as visual displays", () => {
+  const socket = new FakeSocket();
+  const displays = [];
+  const unsubscribe = subscribeToVisualCallEvents(
+    socket,
+    "room-a",
+    "citizen",
+    { onDisplay: (payload) => displays.push(payload) }
+  );
+
+  socket.dispatch("visual:display", {
+    ...visualPayload("room-a", "aed-locator"),
+    mediaUrl: "https://defi.co.il/",
+    mediaType: "link"
+  });
+  socket.dispatch("visual:display", {
+    ...visualPayload("room-a", "insecure-locator"),
+    mediaUrl: "http://example.test/",
+    mediaType: "link"
+  });
+
+  assert.deepEqual(displays.map(({ mediaId }) => mediaId), ["media-aed-locator"]);
+  unsubscribe();
+});
+
 test("dispatcher actions emit only the documented event names and payloads", () => {
   const socket = new FakeSocket();
   const acknowledge = () => {};

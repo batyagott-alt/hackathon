@@ -2,6 +2,33 @@
   "version": 1,
   "items": [
     {
+      "id": "aed-locator",
+      "description": {
+        "en": "Search the Israeli Defi registry for listed AED locations. Listings may be incomplete or out of date, and current AED availability is not verified."
+      },
+      "semanticFeatures": {
+        "action": "Search listed AED locations in Israel or ask someone to bring an AED to a person in need.",
+        "entities": "An automated external defibrillator, also called an AED or defibrillator, and its location as emergency equipment."
+      },
+      "tags": {
+        "en": ["AED", "automated external defibrillator", "defibrillator", "locator", "find an AED", "bring an AED"]
+      },
+      "mediaType": "link",
+      "mediaPath": "https://defi.co.il/",
+      "isDemo": false,
+      "approved": false,
+      "requiresDispatcherApproval": true,
+      "medicalReviewStatus": "not_medical_instruction",
+      "linkDetails": {
+        "kicker": "AED LOCATOR",
+        "title": "Find an AED",
+        "description": "Search listed AED locations in Israel. Current AED availability is not verified.",
+        "providerName": "Defi",
+        "coverageLabel": "Israel only",
+        "actionLabel": "Open AED locator"
+      }
+    },
+    {
       "id": "demo-phone-link",
       "description": {
         "en": "A person holds a smartphone and opens a shared web link in the phone's browser to view the linked page. The main action is opening an internet link on a mobile device."

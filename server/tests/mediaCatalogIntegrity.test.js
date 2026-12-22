@@ -15,13 +15,22 @@ const DEMO_MEDIA_IDS = [
   "demo-sit-on-chair",
   "demo-arrow-right",
 ];
-const ALLOWED_MEDIA_TYPES = ["animation", "video"];
+const ALLOWED_MEDIA_TYPES = ["animation", "video", "link"];
 const ALLOWED_REVIEW_STATUSES = [
   "unreviewed_prototype",
   "not_medical_instruction",
 ];
 // Mirrors the media URL rule enforced by client/src/components/VisualGuide.jsx.
 const LOCAL_MEDIA_URL = /^\/media\/(?:animations|videos)\/(?!.*\.\.)[A-Za-z0-9._/-]+$/u;
+
+function isValidHttpsUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
 
 function getItem(id) {
   return catalog.items.find((item) => item.id === id);
@@ -59,7 +68,11 @@ test("every catalog item carries the fields the matcher and the client require",
 
     assert.ok(ALLOWED_MEDIA_TYPES.includes(item.mediaType), `${item.id}: mediaType`);
     assert.equal(typeof item.mediaPath, "string", `${item.id}: mediaPath`);
-    assert.match(item.mediaPath, LOCAL_MEDIA_URL, `${item.id}: mediaPath must be a local media URL`);
+    if (item.mediaType === "link") {
+      assert.ok(isValidHttpsUrl(item.mediaPath), `${item.id}: link mediaPath must be HTTPS`);
+    } else {
+      assert.match(item.mediaPath, LOCAL_MEDIA_URL, `${item.id}: mediaPath must be a local media URL`);
+    }
     assert.equal(typeof item.isDemo, "boolean", `${item.id}: isDemo`);
     assert.equal(typeof item.approved, "boolean", `${item.id}: approved`);
     assert.equal(
@@ -82,8 +95,32 @@ test("no catalog item is marked as approved", () => {
   assert.deepEqual(approvedIds, [], "prototype media must never be marked approved");
 });
 
+test("the AED locator remains a secured, approval-gated Israel-only link", () => {
+  const item = getItem("aed-locator");
+
+  assert.ok(item);
+  assert.equal(item.mediaType, "link");
+  assert.equal(item.mediaPath, "https://defi.co.il/");
+  assert.equal(item.isDemo, false);
+  assert.equal(item.approved, false);
+  assert.equal(item.requiresDispatcherApproval, true);
+  assert.equal(item.medicalReviewStatus, "not_medical_instruction");
+  assert.equal(item.linkDetails.coverageLabel, "Israel only");
+  assert.match(item.description.en, /listed AED locations/i);
+  assert.match(item.description.en, /availability is not verified/i);
+  assert.match(item.linkDetails.description, /availability is not verified/i);
+  assert.doesNotMatch(
+    `${item.description.en} ${item.semanticFeatures.action} ${item.linkDetails.description}`,
+    /\b(nearest|closest|guaranteed|currently available)\b/i
+  );
+});
+
 test("every catalog media path resolves to an existing file", () => {
   for (const item of catalog.items) {
+    if (item.mediaType === "link") {
+      assert.ok(isValidHttpsUrl(item.mediaPath), `${item.id}: external locator must use HTTPS`);
+      continue;
+    }
     const filePath = resolveMediaFile(item.mediaPath);
     assert.ok(fs.existsSync(filePath), `${item.id}: missing file ${item.mediaPath}`);
     assert.ok(fs.statSync(filePath).size > 0, `${item.id}: ${item.mediaPath} is empty`);
@@ -92,6 +129,7 @@ test("every catalog media path resolves to an existing file", () => {
 
 test("every referenced SVG is a self-contained, renderable document", () => {
   for (const item of catalog.items) {
+    if (item.mediaType === "link") continue;
     const filePath = resolveMediaFile(item.mediaPath);
     const contents = fs.readFileSync(filePath, "utf8");
 
@@ -175,8 +213,8 @@ test("items that require dispatcher approval are never demo or approved", () => 
   }
 });
 
-test("catalog contains the five demo items plus the 13 source animations", () => {
-  assert.equal(catalog.items.length, DEMO_MEDIA_IDS.length + sourceCatalog.length);
+test("catalog contains the AED locator, five demo items, and 13 source animations", () => {
+  assert.equal(catalog.items.length, DEMO_MEDIA_IDS.length + sourceCatalog.length + 1);
 
   const catalogIds = new Set(catalog.items.map((item) => item.id));
   for (const sourceItem of sourceCatalog) {

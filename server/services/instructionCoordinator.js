@@ -1,4 +1,26 @@
 const VALID_MODES = new Set(["automatic", "controlled"]);
+const CPR_PROTOTYPE_VISUAL = Object.freeze({
+  mediaId: "cpr",
+  mediaType: "animation",
+  mediaUrl: "/media/animations/cpr.svg"
+});
+
+function isCPRPrototypeVisual(media) {
+  return media?.mediaId === CPR_PROTOTYPE_VISUAL.mediaId &&
+    media.mediaType === CPR_PROTOTYPE_VISUAL.mediaType &&
+    media.mediaUrl === CPR_PROTOTYPE_VISUAL.mediaUrl &&
+    media.requiresDispatcherApproval === true &&
+    media.medicalReviewStatus === "unreviewed_prototype";
+}
+
+function isValidHttpsUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
 
 function createInstructionCoordinator({
   handleTranscript,
@@ -25,6 +47,7 @@ function createInstructionCoordinator({
   }
 
   const sessions = new Map();
+  const cprMonitorStates = new Map();
   const notificationQueues = new Map();
   let instructionResultHandler = onInstructionResult;
 
@@ -108,6 +131,18 @@ function createInstructionCoordinator({
   }
 
   async function clearCitizenVisualization(sessionId, instructionId, reason) {
+    const monitorState = cprMonitorStates.get(sessionId);
+    if (monitorState && (!instructionId || monitorState.instructionId === instructionId)) {
+      cprMonitorStates.delete(sessionId);
+      for (const role of ["dispatcher", "citizen"]) {
+        await notify(sessionId, role, "visual:cpr:monitor", {
+          sessionId,
+          instructionId: monitorState.instructionId,
+          state: null,
+          reason
+        });
+      }
+    }
     await notify(sessionId, "citizen", "visual:clear", {
       sessionId,
       instructionId,
@@ -133,6 +168,9 @@ function createInstructionCoordinator({
   }
 
   function isValidMatch(match, sessionId, instructionId) {
+    const isSupportedMediaType =
+      ["animation", "video"].includes(match?.mediaType) ||
+      (match?.mediaType === "link" && isValidHttpsUrl(match.mediaUrl));
     return Boolean(
       match &&
         match.sessionId === sessionId &&
@@ -141,7 +179,7 @@ function createInstructionCoordinator({
         match.mediaId.trim() !== "" &&
         typeof match.mediaUrl === "string" &&
         match.mediaUrl.trim() !== "" &&
-        ["animation", "video"].includes(match.mediaType) &&
+        isSupportedMediaType &&
         typeof match.requiresDispatcherApproval === "boolean" &&
         ["unreviewed_prototype", "not_medical_instruction"].includes(
           match.medicalReviewStatus
@@ -422,8 +460,79 @@ function createInstructionCoordinator({
     }
 
     session.matchStatus = "displayed";
+    if (isCPRPrototypeVisual(session.candidate) && allowUnreviewedMedicalPrototypes) {
+      const startedAt = Date.now();
+      cprMonitorStates.set(sessionId, {
+        sessionId,
+        instructionId,
+        timerStartedAt: startedAt,
+        beatStartedAt: startedAt
+      });
+    }
+    const monitorState = cprMonitorStates.get(sessionId);
+    if (monitorState?.instructionId === instructionId) {
+      for (const role of ["dispatcher", "citizen"]) {
+        await notify(sessionId, role, "visual:cpr:monitor", {
+          sessionId,
+          instructionId,
+          state: monitorState
+        });
+      }
+    }
     await notify(sessionId, "citizen", "visual:display", session.candidate);
     return { sessionId, instructionId, status: "displayed" };
+  }
+
+  function getCPRMonitorState(sessionId, instructionId) {
+    assertSessionId(sessionId);
+    if (getRoomStatus(sessionId) !== "active") {
+      return null;
+    }
+    const session = sessions.get(sessionId);
+    const monitorState = cprMonitorStates.get(sessionId);
+    if (
+      !session ||
+      session.mode !== "controlled" ||
+      session.matchStatus !== "displayed" ||
+      session.activeInstructionId !== instructionId ||
+      !isCPRPrototypeVisual(session.candidate) ||
+      monitorState?.instructionId !== instructionId
+    ) {
+      return null;
+    }
+    return { ...monitorState };
+  }
+
+  async function resetCPRMonitorTimer(sessionId, instructionId) {
+    assertSessionId(sessionId);
+    assertSessionCanBeControlled(sessionId);
+    const session = sessions.get(sessionId);
+    const monitorState = cprMonitorStates.get(sessionId);
+    if (
+      getRoomStatus(sessionId) !== "active" ||
+      !session ||
+      session.mode !== "controlled" ||
+      session.matchStatus !== "displayed" ||
+      session.activeInstructionId !== instructionId ||
+      !isCPRPrototypeVisual(session.candidate) ||
+      monitorState?.instructionId !== instructionId
+    ) {
+      throw Object.assign(
+        new Error("The approved CPR prototype monitor is not active."),
+        { code: "CPR_MONITOR_RESET_NOT_AVAILABLE" }
+      );
+    }
+
+    const nextState = { ...monitorState, timerStartedAt: Date.now() };
+    cprMonitorStates.set(sessionId, nextState);
+    for (const role of ["dispatcher", "citizen"]) {
+      await notify(sessionId, role, "visual:cpr:monitor", {
+        sessionId,
+        instructionId,
+        state: nextState
+      });
+    }
+    return { ...nextState };
   }
 
   async function cancelVisualization(sessionId, instructionId) {
@@ -512,7 +621,9 @@ function createInstructionCoordinator({
     closeSession,
     disconnectSession,
     getMode,
+    getCPRMonitorState,
     processTranscript,
+    resetCPRMonitorTimer,
     setInstructionResultHandler,
     setMode
   };

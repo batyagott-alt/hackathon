@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import LanguageProfilePanel from './components/LanguageProfilePanel.jsx'
 import TranscriptPanel from './components/TranscriptPanel.jsx'
+import CPRDemoPanel from './preview/CPRDemoPanel.jsx'
+import { useCPRDemoState } from './preview/useCPRDemoState.js'
 import { createSessionId, useLiveAidSession } from './preview/useLiveAidSession.js'
 import './styles/developer2-preview.css'
 
@@ -19,6 +21,7 @@ export default function Developer2Preview() {
       : 'dispatcher'
   ))
   const session = useLiveAidSession(speaker, sessionId)
+  const cprDemo = useCPRDemoState(session.socket, speaker, sessionId)
   const otherSpeaker = speaker === 'dispatcher' ? 'citizen' : 'dispatcher'
   const otherTabUrl = `?session=${encodeURIComponent(sessionId)}&speaker=${otherSpeaker}`
 
@@ -130,6 +133,14 @@ export default function Developer2Preview() {
         </div>
 
         <aside className="workspace-side">
+          <CPRDemoPanel
+            speaker={speaker}
+            monitorState={cprDemo.state}
+            error={cprDemo.error}
+            onShowCPRAnimation={cprDemo.showCPRAnimation}
+            onResetTimer={cprDemo.resetTimer}
+            onStopCPRAnimation={cprDemo.stopCPRAnimation}
+          />
           <LanguageProfilePanel
             speaker={speaker}
             profile={session.profile}

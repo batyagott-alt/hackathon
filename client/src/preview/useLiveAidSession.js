@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { io } from 'socket.io-client'
 import { useTranscript } from '../hooks/useTranscript.js'
+import { CPR_DEMO_MODE } from '../services/cprMonitorState.js'
 
 const PCM_CHUNK_BYTES = 3200
 const LANGUAGE_OPTIONS = ['en', 'es', 'fr', 'he', 'tr']
@@ -139,7 +140,7 @@ export function useLiveAidSession(speaker, sessionId) {
     profileRef.current = defaultProfile
     const ownedSocket = io(PREVIEW_SOCKET_URL, {
       transports: ['websocket'],
-      query: { sessionId, speaker }
+      query: { sessionId, speaker, prototypeMode: CPR_DEMO_MODE }
     })
     socketRef.current = ownedSocket
     socketStore.setSocket(ownedSocket)
@@ -369,6 +370,7 @@ export function useLiveAidSession(speaker, sessionId) {
 
   return {
     ...transcript,
+    socket,
     speaker,
     sessionId,
     connectionState,
