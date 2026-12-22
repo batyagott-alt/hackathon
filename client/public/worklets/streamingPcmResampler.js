@@ -46,10 +46,13 @@ export class StreamingPcmResampler {
     this.bufferLength = 0;
     this.bufferStartIndex = 0;
     this.totalInputSamples = 0;
+    this.totalOutputSamples = 0;
+    this.outputSampleLimit = null;
     this.nextOutputPosition = 0;
     this.chunk = new Float32Array(chunkSamples);
     this.chunkOffset = 0;
     this.muted = false;
+    this.flushed = false;
   }
 
   createPhaseKernels() {
@@ -100,7 +103,12 @@ export class StreamingPcmResampler {
   }
 
   process(channels) {
-    if (!channels || channels.length === 0 || channels[0].length === 0) {
+    if (
+      this.flushed ||
+      !channels ||
+      channels.length === 0 ||
+      channels[0].length === 0
+    ) {
       return;
     }
 
@@ -123,6 +131,38 @@ export class StreamingPcmResampler {
     this.totalInputSamples += frameCount;
     this.generateOutput();
     this.discardOldSamples();
+  }
+
+  flush() {
+    if (this.flushed) {
+      return false;
+    }
+    this.flushed = true;
+    this.outputSampleLimit = Math.round(
+      this.totalInputSamples * this.outputSampleRate / this.inputSampleRate
+    );
+    if (this.outputSampleLimit === 0) {
+      return false;
+    }
+
+    const paddingLength = this.filterRadius + 1;
+    this.ensureCapacity(paddingLength);
+    this.samples.fill(
+      0,
+      this.bufferOffset + this.bufferLength,
+      this.bufferOffset + this.bufferLength + paddingLength
+    );
+    this.bufferLength += paddingLength;
+    this.totalInputSamples += paddingLength;
+    this.generateOutput();
+    this.discardOldSamples();
+
+    if (this.chunkOffset > 0) {
+      this.chunk.fill(0, this.chunkOffset);
+      this.onChunk(encodePcm16LE(this.chunk));
+      this.chunkOffset = 0;
+    }
+    return true;
   }
 
   ensureCapacity(additionalSamples) {
@@ -149,7 +189,10 @@ export class StreamingPcmResampler {
     const step = this.inputSampleRate / this.outputSampleRate;
     const tapCount = this.filterRadius * 2 + 1;
 
-    while (true) {
+    while (
+      this.outputSampleLimit === null ||
+      this.totalOutputSamples < this.outputSampleLimit
+    ) {
       const positionFloor = Math.floor(this.nextOutputPosition);
       let phaseIndex = Math.round(
         (this.nextOutputPosition - positionFloor) * this.phaseCount
@@ -178,6 +221,7 @@ export class StreamingPcmResampler {
 
       this.chunk[this.chunkOffset] = sample;
       this.chunkOffset += 1;
+      this.totalOutputSamples += 1;
       this.nextOutputPosition += step;
       if (this.chunkOffset === this.chunkSamples) {
         this.onChunk(encodePcm16LE(this.chunk));
