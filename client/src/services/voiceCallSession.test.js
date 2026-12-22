@@ -76,6 +76,48 @@ class FakeSocket {
   }
 }
 
+class FakeAudioNode {
+  connect() {}
+
+  disconnect() {}
+}
+
+class FakeAudioContext {
+  constructor() {
+    this.state = "suspended";
+    this.destination = {};
+    this.audioWorklet = { addModule: async () => {} };
+  }
+
+  async resume() {
+    this.state = "running";
+  }
+
+  createMediaStreamSource() {
+    return new FakeAudioNode();
+  }
+
+  createGain() {
+    return Object.assign(new FakeAudioNode(), { gain: { value: 1 } });
+  }
+
+  async close() {
+    this.state = "closed";
+  }
+}
+
+class FakeAudioWorkletNode extends FakeAudioNode {
+  constructor() {
+    super();
+    this.port = {
+      onmessage: null,
+      onmessageerror: null,
+      postMessage() {},
+      close() {}
+    };
+  }
+}
+
 function installWebRtcGlobals() {
   const previousPeerConnection = Object.getOwnPropertyDescriptor(globalThis, "RTCPeerConnection");
   const previousIceCandidate = Object.getOwnPropertyDescriptor(globalThis, "RTCIceCandidate");
@@ -102,6 +144,32 @@ function installWebRtcGlobals() {
       Object.defineProperty(globalThis, "RTCIceCandidate", previousIceCandidate);
     } else {
       delete globalThis.RTCIceCandidate;
+    }
+  };
+}
+
+function installAudioGlobals() {
+  const previousAudioContext = Object.getOwnPropertyDescriptor(globalThis, "AudioContext");
+  const previousAudioWorkletNode = Object.getOwnPropertyDescriptor(globalThis, "AudioWorkletNode");
+  Object.defineProperty(globalThis, "AudioContext", {
+    configurable: true,
+    value: FakeAudioContext
+  });
+  Object.defineProperty(globalThis, "AudioWorkletNode", {
+    configurable: true,
+    value: FakeAudioWorkletNode
+  });
+
+  return () => {
+    if (previousAudioContext) {
+      Object.defineProperty(globalThis, "AudioContext", previousAudioContext);
+    } else {
+      delete globalThis.AudioContext;
+    }
+    if (previousAudioWorkletNode) {
+      Object.defineProperty(globalThis, "AudioWorkletNode", previousAudioWorkletNode);
+    } else {
+      delete globalThis.AudioWorkletNode;
     }
   };
 }
@@ -385,7 +453,6 @@ test("reports a denied microphone permission without enabling audio", async () =
       }
     }
   });
-
   try {
     const session = new VoiceCallSession({
       socket: new FakeSocket(),
@@ -413,5 +480,90 @@ test("reports a denied microphone permission without enabling audio", async () =
     } else {
       delete globalThis.navigator;
     }
+  }
+});
+
+test("retries overflow with a fresh stream and ignores stale stream callbacks", async () => {
+  const restoreWebRtc = installWebRtcGlobals();
+  const restoreAudio = installAudioGlobals();
+  try {
+    const socket = new FakeSocket();
+    const audioStatuses = [];
+    const errors = [];
+    const session = new VoiceCallSession({
+      socket,
+      sessionId: "session-audio-retry",
+      role: "dispatcher",
+      roomStatus: "active",
+      iceServers: [],
+      audioWorkletUrl: "/worklets/pcm16k-processor.js",
+      onStatus() {},
+      onAudioStatus(status) {
+        audioStatuses.push(status);
+      },
+      onError(error) {
+        errors.push(error);
+      },
+      onMicrophoneChange() {},
+      onRemoteStream() {}
+    });
+    session.localStream = { getTracks: () => [] };
+    session.muted = true;
+
+    await session.startAudioStreamer();
+    const failedStreamer = session.audioStreamer;
+    failedStreamer.fail(new Error("Audio transport queue is full."));
+    await failedStreamer.stopPromise;
+
+    assert.equal(audioStatuses.at(-1), "Audio processing unavailable");
+    assert.ok(errors.includes("Audio transport queue is full."));
+
+    const originalEmit = socket.emit.bind(socket);
+    let startCalls = 1;
+    let retryStartAck;
+    socket.emit = (event, payload, acknowledge) => {
+      if (event === "audio:start" && ++startCalls === 2) {
+        socket.sentSignals.push({ event, payload });
+        retryStartAck = acknowledge;
+        return;
+      }
+      originalEmit(event, payload, acknowledge);
+    };
+
+    const retryPromise = session.retryAudioStreaming();
+    for (let attempt = 0; attempt < 10 && !retryStartAck; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    assert.equal(typeof retryStartAck, "function");
+    assert.equal(audioStatuses.at(-1), "Audio processing unavailable");
+    assert.notEqual(session.audioStreamer, failedStreamer);
+
+    failedStreamer.onStatus("Sending audio to server");
+    failedStreamer.onError("stale stream error");
+    assert.equal(audioStatuses.at(-1), "Audio processing unavailable");
+    assert.equal(errors.includes("stale stream error"), false);
+
+    retryStartAck({ ok: true });
+    await retryPromise;
+    assert.equal(audioStatuses.at(-1), "Muted - sending silence");
+
+    failedStreamer.onStatus("Audio processing unavailable");
+    assert.equal(audioStatuses.at(-1), "Muted - sending silence");
+
+    session.audioStreamer.workletNode.port.onmessage({
+      data: { sequence: 0, audio: new ArrayBuffer(3200) }
+    });
+    const chunks = socket.sentSignals.filter(({ event }) => event === "audio:chunk");
+    assert.deepEqual(chunks.map(({ payload }) => payload.sequence), [0]);
+    assert.equal(
+      socket.sentSignals.filter(({ event }) => event === "audio:start").length,
+      2
+    );
+
+    await session.stopAudioStreamer(false);
+    session.close();
+  } finally {
+    restoreAudio();
+    restoreWebRtc();
   }
 });
