@@ -2,7 +2,11 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
 const { addMessage, clearHistory } = require("../services/contextService");
-const { detectInstruction, sendToAI } = require("../services/aiService");
+const {
+  analyzeInstruction,
+  detectInstruction,
+  sendToAI
+} = require("../services/aiService");
 
 const ENV_KEYS = [
   "ADAPTION_API_KEY",
@@ -176,6 +180,29 @@ test("sendToAI aborts timed-out requests and does not retry", async (t) => {
   assert.equal(requestCount, 1);
 });
 
+test("sendToAI propagates session cancellation without exposing transport errors", async (t) => {
+  await prepareTest(t);
+  const abortController = new AbortController();
+  t.mock.method(global, "fetch", (_url, options) =>
+    new Promise((_resolve, reject) => {
+      options.signal.addEventListener(
+        "abort",
+        () => reject(new Error("Request aborted")),
+        { once: true }
+      );
+    })
+  );
+
+  const request = sendToAI([], { signal: abortController.signal });
+  abortController.abort();
+
+  await assert.rejects(request, (error) => {
+    assert.equal(error.code, "REQUEST_ABORTED");
+    assert.equal(error.message.includes("test-api-key"), false);
+    return true;
+  });
+});
+
 test("sendToAI rejects invalid timeout configuration before making a request", async (t) => {
   await prepareTest(t);
   process.env.ADAPTION_TIMEOUT_MS = "0";
@@ -250,6 +277,38 @@ test("detectInstruction accepts a valid response for repeated dispatcher text", 
     sessionId,
     text: instruction
   });
+});
+
+test("analyzeInstruction rejects grounding scopes that reach back past newer dispatcher speech", async (t) => {
+  const firstText = "Please raise your hand.";
+  const sessionId = await prepareTest(t, [
+    { speaker: "dispatcher", text: firstText },
+    { speaker: "dispatcher", text: "The caller is ready." }
+  ]);
+  const firstTranscriptId = `${sessionId}-transcript-0`;
+  t.mock.method(global, "fetch", async () =>
+    createResponse({
+      choices: [{
+        message: {
+          content: JSON.stringify({
+            status: "MATCH",
+            text: firstText,
+            transcriptIds: [firstTranscriptId]
+          })
+        }
+      }]
+    })
+  );
+
+  await assert.rejects(
+    analyzeInstruction(sessionId, {
+      groundingSegments: [{
+        transcriptId: firstTranscriptId,
+        text: firstText
+      }]
+    }),
+    { code: "INVALID_AI_RESPONSE" }
+  );
 });
 
 test("detectInstruction rejects results when newer conversation messages arrive", async (t) => {

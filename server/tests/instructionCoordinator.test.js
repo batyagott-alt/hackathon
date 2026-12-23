@@ -91,20 +91,42 @@ function matchResult(instructionId, text = "Raise your hand.") {
   };
 }
 
-test("negation holds notify only the dispatcher and never invoke visual matching", async () => {
-  const held = { status: "NO_MATCH", reason: "NEGATED_SOURCE" };
-  const { coordinator, emissions, getMatchCount } = createCoordinatorHarness({
-    results: [held, { status: "NO_MATCH" }, held]
+function medicalPrototypeMetadata(medicalReviewStatus = "unreviewed_prototype") {
+  return {
+    requiresDispatcherApproval: true,
+    requiresMedicalReview: true,
+    medicalReviewStatus,
+    demoOnly: true,
+    approved: false,
+    automaticClinicalSelectionAllowed: false,
+    clinicalDeploymentAllowed: false
+  };
+}
+
+test(
+  "negation holds notify only the dispatcher and never invoke visual matching",
+  async () => {
+    const held = { status: "NO_MATCH", reason: "NEGATED_SOURCE" };
+    const { coordinator, emissions, getMatchCount } = createCoordinatorHarness({
+      results: [held, { status: "NO_MATCH" }, held]
+    });
+    for (let n = 0; n < 3; n++) {
+      await coordinator.processTranscript({
+        sessionId: "session-a",
+        speaker: "dispatcher"
+      });
+    }
+    assert.equal(getMatchCount(), 0);
+    assert.deepEqual(
+      emissions,
+      Array(2).fill({
+        sessionId: "session-a",
+        role: "dispatcher",
+        event: "instruction:held",
+        payload: { sessionId: "session-a", reason: "NEGATED_SOURCE" }
+      })
+    );
   });
-  for (let n = 0; n < 3; n++) {
-    await coordinator.processTranscript({ sessionId: "session-a", speaker: "dispatcher" });
-  }
-  assert.equal(getMatchCount(), 0);
-  assert.deepEqual(emissions, Array(2).fill({
-    sessionId: "session-a", role: "dispatcher", event: "instruction:held",
-    payload: { sessionId: "session-a", reason: "NEGATED_SOURCE" }
-  }));
-});
 
 test("controlled mode is the default and approval is required before display", async () => {
   const harness = createCoordinatorHarness({
@@ -132,6 +154,15 @@ test("controlled mode is the default and approval is required before display", a
   assert.equal(emissions.at(-1).payload.text, "Raise your hand.");
 
   await coordinator.cancelVisualization("session-a", "instruction-1");
+  assert.deepEqual(
+    emissions
+      .filter(({ event }) => event === "visual:clear")
+      .map(({ role, payload }) => ({ role, instructionId: payload.instructionId })),
+    [
+      { role: "citizen", instructionId: "instruction-1" },
+      { role: "dispatcher", instructionId: "instruction-1" }
+    ]
+  );
   assert.equal(emissions.at(-2).event, "visual:clear");
   assert.equal(emissions.at(-1).event, "visual:cancelled");
   assert.equal(harness.getMatchCount(), 1);
@@ -243,11 +274,33 @@ test("AED locator matches as a secure link and remains dispatcher-approval gated
   assert.equal(emissions.at(-1).event, "visual:cancelled");
 });
 
+test("external locator links cannot bypass dispatcher approval", async () => {
+  const harness = createCoordinatorHarness({
+    results: [matchResult("instruction-unapproved-link")],
+    onMatchingError() {},
+    matcher: ({ sessionId, instructionId }) =>
+      createMatch(sessionId, instructionId, "external-link", {
+        mediaUrl: "https://defi.co.il/",
+        mediaType: "link",
+        requiresDispatcherApproval: false
+      })
+  });
+  const result = await harness.coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+
+  assert.equal(result.visualStatus, "unavailable");
+  assert.deepEqual(
+    harness.emissions.map(({ event }) => event),
+    ["visual:unavailable"]
+  );
+});
+
 test("unreviewed medical prototypes are blocked unless designated and dispatcher-approved", async () => {
   const medicalMatch = ({ sessionId, instructionId }) =>
     createMatch(sessionId, instructionId, "cpr", {
-      requiresDispatcherApproval: true,
-      medicalReviewStatus: "unreviewed_prototype"
+      ...medicalPrototypeMetadata()
     });
   const blocked = createCoordinatorHarness({
     results: [matchResult("instruction-cpr")],
@@ -323,8 +376,7 @@ test("approved CPR prototype monitor state is session-scoped, resettable, and cl
     matcher: ({ sessionId, instructionId }) =>
       createMatch(sessionId, instructionId, "cpr", {
         mediaUrl: "/media/animations/cpr.svg",
-        requiresDispatcherApproval: true,
-        medicalReviewStatus: "unreviewed_prototype"
+        ...medicalPrototypeMetadata()
       })
   });
   const { activeSessions, coordinator, emissions } = harness;
@@ -396,6 +448,54 @@ test("approved CPR prototype monitor state is session-scoped, resettable, and cl
     "dispatcher",
     "citizen"
   ]);
+});
+
+test("reference-checked medical prototypes remain demo-only and approval-gated", async () => {
+  const referenceCheckedMatch = ({ sessionId, instructionId }) =>
+    createMatch(sessionId, instructionId, "stroke-smile", {
+      ...medicalPrototypeMetadata("reference_checked_not_clinically_approved")
+    });
+  const prototype = createCoordinatorHarness({
+    allowAutomaticMode: true,
+    allowUnreviewedMedicalPrototypes: true,
+    results: [matchResult("instruction-stroke-smile")],
+    matcher: referenceCheckedMatch
+  });
+
+  const result = await prototype.coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  const proposal = prototype.emissions.find(
+    ({ event }) => event === "visual:proposal"
+  );
+  assert.equal(result.visualStatus, "pending");
+  assert.match(proposal.payload.medicalReviewWarning, /not clinically approved/i);
+  assert.equal(
+    prototype.emissions.some(({ event }) => event === "visual:display"),
+    false
+  );
+  await assert.rejects(
+    prototype.coordinator.setMode("session-a", "automatic"),
+    { code: "MEDICAL_PROTOTYPE_REQUIRES_CONTROLLED_MODE" }
+  );
+  await prototype.coordinator.approve("session-a", "instruction-stroke-smile");
+  assert.equal(prototype.emissions.at(-1).event, "visual:display");
+
+  const unsafeMetadata = createCoordinatorHarness({
+    allowUnreviewedMedicalPrototypes: true,
+    results: [matchResult("instruction-unsafe-stroke")],
+    matcher: ({ sessionId, instructionId }) =>
+      createMatch(sessionId, instructionId, "stroke-smile", {
+        ...medicalPrototypeMetadata("reference_checked_not_clinically_approved"),
+        clinicalDeploymentAllowed: true
+      })
+  });
+  const blocked = await unsafeMetadata.coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(blocked.visualStatus, "unavailable");
 });
 
 test("matches missing server safety metadata are never published", async () => {
@@ -604,6 +704,191 @@ test("no match and model failures never display media or fail the call workflow"
     unavailableHarness.emissions.some(({ event }) => event === "visual:display"),
     false
   );
+});
+
+test("reports AI provider failures generically to the dispatcher only", async () => {
+  const emissions = [];
+  const errors = [
+    Object.assign(new Error("provider payload must not be exposed"), {
+      name: "AIServiceError",
+      code: "API_ERROR"
+    }),
+    Object.assign(new Error("provider timeout details must not be exposed"), {
+      name: "AIServiceError",
+      code: "TIMEOUT"
+    })
+  ];
+  const coordinator = createInstructionCoordinator({
+    async handleTranscript() {
+      throw errors.shift();
+    },
+    cleanupTranscriptSession() {},
+    async matchVisualInstruction() {
+      throw new Error("Visual matching should not run after an AI failure.");
+    },
+    getRoomStatus() {
+      return "active";
+    },
+    async emitToRole(sessionId, role, event, payload) {
+      emissions.push({ sessionId, role, event, payload });
+    }
+  });
+
+  for (const [index, code] of ["API_ERROR", "TIMEOUT"].entries()) {
+    const result = await coordinator.processTranscript({
+      sessionId: `provider-error-${index}`,
+      speaker: "dispatcher"
+    });
+    assert.equal(result.status, "INCOMPLETE");
+    assert.equal(result.reason, "AI_UNAVAILABLE");
+    assert.equal(emissions[index].role, "dispatcher");
+    assert.equal(emissions[index].event, "transcript:error");
+    assert.equal(emissions[index].payload.code, "AI_UNAVAILABLE");
+    assert.match(emissions[index].payload.message, /temporarily unavailable/i);
+    assert.doesNotMatch(emissions[index].payload.message, /provider payload|timeout details/i);
+  }
+
+  assert.equal(emissions.length, 2);
+  assert.equal(emissions.some(({ role }) => role === "citizen"), false);
+});
+
+test("cleans transcript analysis before waiting for visual cleanup notifications", async () => {
+  let resolveMatch;
+  let releaseVisualClear;
+  const matchStarted = createDeferred();
+  const visualClearStarted = createDeferred();
+  const transcriptCleanup = [];
+  const emissions = [];
+  const matchResultValue = matchResult("instruction-ending");
+  let holdFirstVisualClear = true;
+  const coordinator = createInstructionCoordinator({
+    async handleTranscript() {
+      return matchResultValue;
+    },
+    cleanupTranscriptSession(sessionId) {
+      transcriptCleanup.push(sessionId);
+    },
+    matchVisualInstruction() {
+      matchStarted.resolve();
+      return new Promise((resolve) => {
+        resolveMatch = resolve;
+      });
+    },
+    getRoomStatus() {
+      return "active";
+    },
+    async emitToRole(_sessionId, role, event) {
+      emissions.push({ role, event });
+      if (event === "visual:clear" && holdFirstVisualClear) {
+        holdFirstVisualClear = false;
+        visualClearStarted.resolve();
+        await new Promise((resolve) => {
+          releaseVisualClear = resolve;
+        });
+      }
+    }
+  });
+
+  const processing = coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  await matchStarted.promise;
+  const closing = coordinator.closeSession("session-a", "room-ending");
+  await visualClearStarted.promise;
+
+  assert.deepEqual(transcriptCleanup, ["session-a"]);
+
+  releaseVisualClear();
+  resolveMatch(createMatch("session-a", "instruction-ending"));
+  await Promise.all([closing, processing]);
+  assert.deepEqual(
+    emissions
+      .filter(({ event }) => event === "visual:clear")
+      .map(({ role }) => role),
+    ["citizen", "dispatcher"]
+  );
+  assert.equal(
+    emissions.some(({ event }) =>
+      ["visual:proposal", "visual:display"].includes(event)
+    ),
+    false
+  );
+});
+
+test("suppresses queued visual publication when termination starts before socket delivery", async () => {
+  const proposalStarted = createDeferred();
+  const emissions = [];
+  let releaseProposal;
+  const coordinator = createInstructionCoordinator({
+    async handleTranscript() {
+      return matchResult("instruction-ending");
+    },
+    cleanupTranscriptSession() {},
+    async matchVisualInstruction({ sessionId, instructionId }) {
+      return createMatch(sessionId, instructionId);
+    },
+    getRoomStatus() {
+      return "active";
+    },
+    async emitToRole(sessionId, role, event, payload, shouldDeliver) {
+      if (event === "visual:proposal") {
+        proposalStarted.resolve();
+        await new Promise((resolve) => {
+          releaseProposal = resolve;
+        });
+      }
+      if (shouldDeliver()) {
+        emissions.push({ sessionId, role, event, payload });
+      }
+    }
+  });
+
+  const processing = coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  await proposalStarted.promise;
+  const ending = coordinator.beginSessionEnding("session-a", "room-ending");
+
+  releaseProposal();
+  await Promise.all([processing, ending]);
+
+  assert.equal(
+    emissions.some(({ event }) =>
+      ["visual:proposal", "visual:display"].includes(event)
+    ),
+    false
+  );
+  assert.ok(emissions.some(({ event }) => event === "visual:clear"));
+});
+
+test("rejects new transcript and visual control requests while the room is ending", async () => {
+  const harness = createCoordinatorHarness({
+    results: [matchResult("instruction-after-ending")]
+  });
+  const { coordinator } = harness;
+
+  await coordinator.beginSessionEnding("session-a", "room-ending");
+
+  await assert.rejects(
+    coordinator.processTranscript({
+      sessionId: "session-a",
+      speaker: "dispatcher"
+    }),
+    { code: "ROOM_ENDING" }
+  );
+  await assert.rejects(
+    coordinator.setMode("session-a", "controlled"),
+    { code: "ROOM_ENDING" }
+  );
+
+  coordinator.completeSessionEnding("session-a");
+  const result = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(result.status, "MATCH");
 });
 
 test("a cancelled instruction stays hidden while a new instruction can be matched", async () => {

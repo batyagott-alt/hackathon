@@ -68,6 +68,8 @@ io.on("connection", (socket) => {
 const removeSessionCleanedListener = registerRoomSocketHandlers(io, roomService, {
   transcriptionService,
   waitForAudioEnd: transcriptInstructionBridge.waitForAudioEnd,
+  onRoomEnding: (sessionId) =>
+    transcriptInstructionBridge.beginSessionEnding(sessionId, "room-ending"),
   beforeRoomFinish: transcriptInstructionBridge.beforeRoomFinish,
   onRoomEnded: (sessionId) =>
     transcriptInstructionBridge.endSession(sessionId, "room-ended"),

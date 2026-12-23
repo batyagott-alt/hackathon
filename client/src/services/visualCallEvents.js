@@ -11,6 +11,9 @@ function isVisualPayload(payload, sessionId) {
   const isSupportedMediaType =
     ["animation", "video"].includes(payload?.mediaType) ||
     (payload?.mediaType === "link" && isValidHttpsUrl(payload.mediaUrl));
+  const isApprovalGatedLink =
+    payload?.mediaType !== "link" ||
+    payload.requiresDispatcherApproval === true;
   return Boolean(
     payload &&
       payload.sessionId === sessionId &&
@@ -22,7 +25,8 @@ function isVisualPayload(payload, sessionId) {
       payload.mediaId.trim() !== "" &&
       typeof payload.mediaUrl === "string" &&
       payload.mediaUrl.trim() !== "" &&
-      isSupportedMediaType
+      isSupportedMediaType &&
+      isApprovalGatedLink
   );
 }
 
@@ -75,11 +79,21 @@ export function subscribeToVisualCallEvents(
       }
     });
 
+    subscribe("visual:clear", (payload) => {
+      if (
+        payload?.sessionId === sessionId &&
+        typeof payload.instructionId === "string" &&
+        payload.instructionId === activeInstructionId
+      ) {
+        clear(payload);
+      }
+    });
+
     for (const event of ["visual:no-match", "visual:unavailable"]) {
       subscribe(event, (payload) => {
         if (
           payload?.sessionId === sessionId &&
-          typeof payload.instructionId === "string"
+          payload.instructionId === activeInstructionId
         ) {
           clear({ ...payload, reason: event });
         }

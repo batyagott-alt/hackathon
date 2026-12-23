@@ -1,0 +1,377 @@
+[
+  {
+    "id": "cpr",
+    "description": {
+      "en": "Two gloved hands are placed on the center of the chest of a clothed CPR training mannequin and press down in a repeating, rhythmic motion. The frame shows only the hand placement and the compression motion on a mannequin, drawn in a photorealistic style.",
+      "he": "שתי ידיים בכפפות מונחות על מרכז החזה של בובת אימון החייאה לבושה, ולוחצות כלפי מטה בתנועה חוזרת וקצבית. ההמחשה מציגה רק את מיקום הידיים ואת תנועת הלחיצות על הבובה."
+    },
+    "semanticFeatures": {
+      "action": "Press straight down with both hands on the center of the chest and release, repeating in a steady rhythm.",
+      "entities": "A clothed CPR training mannequin, a chest, two gloved hands.",
+      "direction": "The hands move downward into the chest and back up in a repeating cycle."
+    },
+    "tags": {
+      "en": [
+        "CPR",
+        "chest compressions",
+        "cardiopulmonary resuscitation",
+        "push on the chest",
+        "compressions",
+        "hands on the center of the chest",
+        "training mannequin"
+      ],
+      "he": [
+        "עיסויי חזה",
+        "החייאה",
+        "לחיצות חזה",
+        "לחיצות על החזה",
+        "בובת אימון",
+        "מרכז החזה"
+      ]
+    }
+  },
+  {
+    "id": "check-breathing",
+    "description": {
+      "en": "A rescuer kneels beside a person who is lying on their back and leans over the face and chest, watching and listening for breathing.",
+      "he": "מציל כורע ליד אדם ששוכב על הגב, רוכן מעל הפנים והחזה ומסתכל ומקשיב לנשימה."
+    },
+    "semanticFeatures": {
+      "action": "Lean over a person lying on their back and look, listen and feel for breathing.",
+      "entities": "A person lying on their back, a kneeling rescuer, the chest and the mouth.",
+      "direction": "The rescuer's head lowers toward the casualty's chest and face."
+    },
+    "tags": {
+      "en": [
+        "check breathing",
+        "is he breathing",
+        "look listen feel",
+        "breathing check",
+        "chest rising",
+        "unconscious person"
+      ],
+      "he": [
+        "בדיקת נשימה",
+        "האם הוא נושם",
+        "להקשיב לנשימה",
+        "לבדוק נשימה",
+        "החזה עולה",
+        "אדם מחוסר הכרה"
+      ]
+    }
+  },
+  {
+    "id": "check-response",
+    "description": {
+      "en": "A rescuer kneels next to a person lying on the ground, puts both hands on the person's shoulders and taps or gently shakes them while speaking.",
+      "he": "מציל כורע ליד אדם ששוכב על הרצפה, מניח את שתי הידיים על כתפיו ומנער אותן בעדינות תוך כדי דיבור אליו."
+    },
+    "semanticFeatures": {
+      "action": "Tap or gently shake the shoulders and speak to the person to check whether there is a response.",
+      "entities": "A person lying on the ground, a kneeling rescuer, both shoulders.",
+      "direction": "The rescuer's hands move down onto the shoulders and shake them slightly."
+    },
+    "tags": {
+      "en": [
+        "check responsiveness",
+        "check consciousness",
+        "are you okay",
+        "tap the shoulders",
+        "no response",
+        "unresponsive",
+        "shake gently"
+      ],
+      "he": [
+        "בדיקת הכרה",
+        "האם הוא מגיב",
+        "אתה שומע אותי",
+        "לנער את הכתפיים",
+        "אין תגובה",
+        "מחוסר הכרה"
+      ]
+    }
+  },
+  {
+    "id": "recovery-position",
+    "description": {
+      "en": "A person lying on their back is rolled onto one side, with the upper leg bent forward and one arm bent under the head, ending in a stable side-lying position.",
+      "he": "אדם ששוכב על הגב מתגלגל לצד אחד, הרגל העליונה כפופה קדימה ויד אחת כפופה מתחת לראש, עד לתנוחת שכיבה יציבה על הצד."
+    },
+    "semanticFeatures": {
+      "action": "Roll a person onto their side and bend the upper leg and one arm so the body stays stable on its side.",
+      "entities": "A person on their side, a bent upper leg, a bent arm under the head.",
+      "direction": "The body turns from lying on the back to lying on one side."
+    },
+    "tags": {
+      "en": [
+        "recovery position",
+        "side lying position",
+        "roll onto the side",
+        "stable side position",
+        "bent knee",
+        "protect the airway"
+      ],
+      "he": [
+        "תנוחת התאוששות",
+        "שכיבה על הצד",
+        "לגלגל על הצד",
+        "תנוחה יציבה על הצד",
+        "ברך כפופה"
+      ]
+    }
+  },
+  {
+    "id": "aed",
+    "description": {
+      "en": "A yellow portable defibrillator (AED) with a carry handle and a lid stands on its own, shown as a product illustration so it can be recognized.",
+      "he": "מכשיר דפיברילטור נייד (AED) צהוב עם ידית נשיאה ומכסה, מוצג לבדו כדי לזהות אותו."
+    },
+    "semanticFeatures": {
+      "action": "Recognize a yellow AED defibrillator and bring the device to the scene.",
+      "entities": "A yellow AED defibrillator device, its carry handle and lid."
+    },
+    "tags": {
+      "en": [
+        "AED",
+        "defibrillator",
+        "yellow defibrillator",
+        "bring the AED",
+        "find an AED",
+        "automated external defibrillator"
+      ],
+      "he": [
+        "דפיברילטור",
+        "דפיברילטור צהוב",
+        "הבאת דפיברילטור",
+        "למצוא דפיברילטור",
+        "מכשיר הלם"
+      ]
+    }
+  },
+  {
+    "id": "bleeding",
+    "description": {
+      "en": "A hand presses a folded gauze pad hard onto a bleeding wound on a limb and keeps direct pressure on the wound.",
+      "he": "יד לוחצת פד גזה מקופל בחוזקה על פצע מדמם בגפה, בלחיצה ישירה על הפצע."
+    },
+    "semanticFeatures": {
+      "action": "Stop the bleeding: press a gauze pad hard on the wound and keep direct pressure.",
+      "entities": "A bleeding wound on a limb, folded gauze and a pressing hand.",
+      "direction": "Pressure is pushed down onto the wound."
+    },
+    "tags": {
+      "en": [
+        "bleeding",
+        "stop the bleeding",
+        "direct pressure",
+        "gauze pad",
+        "dressing",
+        "press on the wound",
+        "bandage"
+      ],
+      "he": [
+        "דימום",
+        "עצירת דימום",
+        "לחץ ישיר",
+        "תחבושת",
+        "גזה",
+        "ללחוץ על הפצע"
+      ]
+    }
+  },
+  {
+    "id": "choking",
+    "description": {
+      "en": "A rescuer stands behind a training mannequin with clasped hands on its upper abdomen and pulls inward and upward again and again.",
+      "he": "מציל עומד מאחורי בובת אימון, ידיים שלובות על הבטן העליונה, ודוחף פנימה והמעלה שוב ושוב."
+    },
+    "semanticFeatures": {
+      "action": "Abdominal thrusts: stand behind the person and pull clasped hands inward and upward on the upper abdomen.",
+      "entities": "A training mannequin and clasped hands at the upper abdomen.",
+      "direction": "The hands pull inward and upward toward the rescuer."
+    },
+    "tags": {
+      "en": [
+        "choking",
+        "abdominal thrusts",
+        "push on the abdomen",
+        "clasped hands",
+        "training mannequin"
+      ],
+      "he": [
+        "חנק",
+        "דחיקות בטן",
+        "לחיצות בטן",
+        "היימליך",
+        "ידיים שלובות"
+      ]
+    }
+  },
+  {
+    "id": "burn-cooling",
+    "description": {
+      "en": "Cool running water from a tap pours over a burned hand and forearm that is held under the stream.",
+      "he": "מים קרים זורמים מהברז על יד ואמה שרופות המוחזקות מתחת לזרם."
+    },
+    "semanticFeatures": {
+      "action": "Cool the burn: hold the burned skin under cool running water from the tap.",
+      "entities": "A tap with running water and a burned hand and forearm.",
+      "direction": "Water flows down over the burned skin."
+    },
+    "tags": {
+      "en": [
+        "burn",
+        "cool the burn",
+        "running water",
+        "cool water",
+        "tap water",
+        "burned hand",
+        "scald"
+      ],
+      "he": [
+        "כוויה",
+        "כווייה",
+        "קירור כווייה",
+        "מים קרים",
+        "מים זורמים",
+        "כוויה ביד"
+      ]
+    }
+  },
+  {
+    "id": "open-door",
+    "description": {
+      "en": "A person pulls a door open and keeps holding it open so that other people can walk in.",
+      "he": "אדם פותח דלת ומחזיק אותה פתוחה כדי שאחרים יוכלו להיכנס."
+    },
+    "semanticFeatures": {
+      "action": "Open the door and hold it open so responders can enter the building.",
+      "entities": "A door held open by a person and an open doorway."
+    },
+    "tags": {
+      "en": [
+        "open the door",
+        "hold the door open",
+        "unlock the entrance",
+        "clear the doorway",
+        "let them in"
+      ],
+      "he": [
+        "פתיחת דלת",
+        "להחזיק את הדלת פתוחה",
+        "לפנות את הפתח",
+        "כניסה לבניין"
+      ]
+    }
+  },
+  {
+    "id": "first-aid-kit",
+    "description": {
+      "en": "A closed first aid kit box marked with a cross is picked up and carried to another place.",
+      "he": "קופסת ערכת עזרה ראשונה סגורה עם סימון צלב נישאת אל מקום אחר."
+    },
+    "semanticFeatures": {
+      "action": "Bring the first aid kit: pick up the kit and carry it to the person.",
+      "entities": "A first aid kit box with a cross symbol and a carrying hand."
+    },
+    "tags": {
+      "en": [
+        "first aid kit",
+        "bring the kit",
+        "medical supplies",
+        "first aid box",
+        "bandages"
+      ],
+      "he": [
+        "ערכת עזרה ראשונה",
+        "הבאת ערכה",
+        "ציוד רפואי",
+        "תחבושות"
+      ]
+    }
+  },
+  {
+    "id": "move-to-safety",
+    "description": {
+      "en": "A person moves away from a dangerous area toward an open, clear space and stops there.",
+      "he": "אדם מתרחק מאזור מסוכן אל שטח פתוח ופנוי ונעצר שם."
+    },
+    "semanticFeatures": {
+      "action": "Move away from the danger to a safe place and stay there.",
+      "entities": "A dangerous area and a safe open space.",
+      "direction": "Movement goes away from the danger toward the safe area."
+    },
+    "tags": {
+      "en": [
+        "move to safety",
+        "get away",
+        "safe place",
+        "leave the danger",
+        "move away from the hazard",
+        "stand back"
+      ],
+      "he": [
+        "מעבר למקום בטוח",
+        "מקום בטוח",
+        "להתרחק",
+        "לצאת מהאזור המסוכן"
+      ]
+    }
+  },
+  {
+    "id": "share-location",
+    "description": {
+      "en": "A hand holds a phone showing a map with a location pin, and the position is sent so the pin appears on the map.",
+      "he": "יד מחזיקה טלפון עם מפה וסיכת מיקום, והמיקום נשלח כך שהנקודה מופיעה על המפה."
+    },
+    "semanticFeatures": {
+      "action": "Share the location: open the map on the phone and send the current position.",
+      "entities": "A map on a phone screen, a location pin and a shared position."
+    },
+    "tags": {
+      "en": [
+        "share location",
+        "send my location",
+        "GPS location",
+        "map pin",
+        "current position",
+        "where I am"
+      ],
+      "he": [
+        "שיתוף מיקום",
+        "לשלוח מיקום",
+        "מיקום נוכחי",
+        "מפה",
+        "סיכת מיקום"
+      ]
+    }
+  },
+  {
+    "id": "wait-for-instruction",
+    "description": {
+      "en": "A person stands still beside a phone and waits for the next instruction, with a clock-like waiting indicator.",
+      "he": "אדם עומד במקום ליד טלפון וממתין להנחיה הבאה, עם סימן המתנה."
+    },
+    "semanticFeatures": {
+      "action": "Wait for the next instruction: stay in place and hold on.",
+      "entities": "A person standing still, a phone and a waiting indicator."
+    },
+    "tags": {
+      "en": [
+        "wait",
+        "wait for instructions",
+        "stay on the line",
+        "hold on",
+        "next instruction",
+        "dispatcher"
+      ],
+      "he": [
+        "המתנה",
+        "המתן להנחיה",
+        "להישאר על הקו",
+        "הנחיה הבאה",
+        "מוקדנית"
+      ]
+    }
+  }
+]

@@ -191,6 +191,14 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
         response.sessionId !== sessionId ||
         response.instructionId !== instructionId
       ) {
+        if (
+          response?.error?.code === "STALE_INSTRUCTION" &&
+          contentRef.current?.instructionId === instructionId
+        ) {
+          updateContent(null);
+          setDisplayedContent(null);
+          setNotice("");
+        }
         setError(response?.error?.message || "The visual could not be stopped.");
         return;
       }

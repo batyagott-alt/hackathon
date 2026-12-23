@@ -5,7 +5,16 @@ const { analyzeInstruction } = require("./aiService");
 
 const SPEAKERS = new Set(["dispatcher", "citizen"]);
 const MAX_RECENT_EVENT_FINGERPRINTS = 512;
+const MAX_PENDING_UTTERANCES = 6;
+const MAX_PENDING_SEGMENTS = 24;
+const MAX_PENDING_CHARACTERS = 3200;
+const PENDING_CONTEXT_TTL_MS = 15000;
+const MAX_ANALYSIS_ATTEMPTS = 4;
+const ANALYSIS_DEADLINE_MS = 10000;
 const sessionBuffers = new Map();
+
+// Pending grounding expires after 15 seconds and is bounded to 6 utterances,
+// 24 segments, and 3200 characters; terminal results and cleanup clear it.
 
 function validateTranscript(transcript) {
   if (!transcript || typeof transcript !== "object" || Array.isArray(transcript)) {
@@ -103,7 +112,10 @@ function createSpeakerBuffer() {
 function createSessionBuffer() {
   return {
     revision: 0,
+    contextRevision: 0,
     activeInstruction: null,
+    pendingDispatcherMessages: [],
+    analysisJob: null,
     speakers: {
       dispatcher: createSpeakerBuffer(),
       citizen: createSpeakerBuffer()
@@ -181,6 +193,310 @@ function appendSegment(buffer, transcript) {
     text: segmentText,
     language: transcript.language,
     confidence: transcript.confidence
+  });
+}
+
+function getPendingSegmentCount(state) {
+  return state.pendingDispatcherMessages.reduce(
+    (count, message) => count + message.segments.length,
+    0
+  );
+}
+
+function getPendingCharacterCount(state) {
+  return state.pendingDispatcherMessages.reduce(
+    (count, message) =>
+      count + message.segments.reduce(
+        (segmentCount, segment, index) =>
+          segmentCount + segment.text.length + (index === 0 ? 0 : 1),
+        0
+      ),
+    0
+  );
+}
+
+function prunePendingDispatcherMessages(state, now = Date.now()) {
+  while (
+    state.pendingDispatcherMessages.length > 0 &&
+    now - state.pendingDispatcherMessages[0].addedAt >= PENDING_CONTEXT_TTL_MS
+  ) {
+    state.pendingDispatcherMessages.shift();
+  }
+
+  while (
+    state.pendingDispatcherMessages.length > MAX_PENDING_UTTERANCES ||
+    getPendingSegmentCount(state) > MAX_PENDING_SEGMENTS ||
+    getPendingCharacterCount(state) > MAX_PENDING_CHARACTERS
+  ) {
+    state.pendingDispatcherMessages.shift();
+  }
+}
+
+function appendPendingDispatcherMessage(state, segments) {
+  prunePendingDispatcherMessages(state);
+  state.pendingDispatcherMessages.push({
+    addedAt: Date.now(),
+    segments: segments.map(({ transcriptId, text }) => ({
+      transcriptId,
+      text
+    }))
+  });
+  prunePendingDispatcherMessages(state);
+}
+
+function getPendingGroundingSegments(state) {
+  prunePendingDispatcherMessages(state);
+  return state.pendingDispatcherMessages.flatMap((message) =>
+    message.segments.map((segment) => ({ ...segment }))
+  );
+}
+
+function sameGroundingSegments(first, second) {
+  return (
+    first.length === second.length &&
+    first.every(
+      (segment, index) =>
+        segment.transcriptId === second[index].transcriptId &&
+        segment.text === second[index].text
+    )
+  );
+}
+
+function settleAnalysisWaiter(waiter, result, error) {
+  if (!waiter || waiter.settled) {
+    return;
+  }
+  waiter.settled = true;
+  if (error) {
+    waiter.reject(error);
+  } else {
+    waiter.resolve(result);
+  }
+}
+
+function createStaleAnalysisResult(sessionId) {
+  return createResult(sessionId, "INCOMPLETE", "STALE_ANALYSIS");
+}
+
+function applyAnalysisResult(sessionId, state, analysis) {
+  if (analysis.status === "MATCH" && typeof analysis.text === "string") {
+    const result = createInstructionResult(
+      sessionId,
+      state,
+      analysis.text,
+      analysis.transcriptIds
+    );
+    state.pendingDispatcherMessages = [];
+    return result;
+  }
+
+  if (analysis.status === "CANCELLED") {
+    const result = cancelActiveInstruction(
+      sessionId,
+      state,
+      analysis.transcriptIds
+    );
+    state.pendingDispatcherMessages = [];
+    return result;
+  }
+
+  if (analysis.status === "NO_MATCH") {
+    state.pendingDispatcherMessages = [];
+    return createResult(sessionId, analysis.status);
+  }
+
+  if (analysis.status === "INCOMPLETE") {
+    return createResult(sessionId, analysis.status);
+  }
+
+  throw new Error("AI analysis returned an unsupported status");
+}
+
+async function runAnalysisJob(sessionId, state, job) {
+  try {
+    for (let attempt = 0; attempt < MAX_ANALYSIS_ATTEMPTS; attempt += 1) {
+      if (
+        sessionBuffers.get(sessionId) !== state ||
+        state.analysisJob !== job ||
+        job.cancelled
+      ) {
+        settleAnalysisWaiter(
+          job.latestWaiter,
+          createStaleAnalysisResult(sessionId)
+        );
+        return;
+      }
+
+      const remainingMs = job.deadlineAt - Date.now();
+      if (remainingMs <= 0 || job.deadlineExceeded) {
+        settleAnalysisWaiter(
+          job.latestWaiter,
+          createResult(sessionId, "INCOMPLETE", "ANALYSIS_INCOMPLETE")
+        );
+        return;
+      }
+
+      const requestContextRevision = state.contextRevision;
+      const requestRevision = state.revision;
+      const groundingSegments = getPendingGroundingSegments(state);
+      if (groundingSegments.length === 0) {
+        settleAnalysisWaiter(
+          job.latestWaiter,
+          createResult(sessionId, "INCOMPLETE", "ANALYSIS_INCOMPLETE")
+        );
+        return;
+      }
+
+      const requestController = new AbortController();
+      const abortRequestForJobEnd = () => requestController.abort();
+      job.abortController.signal.addEventListener(
+        "abort",
+        abortRequestForJobEnd,
+        { once: true }
+      );
+      job.currentRequestController = requestController;
+
+      const analysisPromise = analyzeInstruction(sessionId, {
+        groundingSegments,
+        signal: requestController.signal,
+        timeoutMs: remainingMs
+      }).then(
+        (analysis) => ({ kind: "analysis", analysis }),
+        (error) => ({ kind: "error", error })
+      );
+      const outcome = await Promise.race([
+        analysisPromise,
+        job.deadlinePromise.then(() => ({ kind: "deadline" }))
+      ]);
+      job.abortController.signal.removeEventListener(
+        "abort",
+        abortRequestForJobEnd
+      );
+      if (job.currentRequestController === requestController) {
+        job.currentRequestController = null;
+      }
+
+      if (
+        sessionBuffers.get(sessionId) !== state ||
+        state.analysisJob !== job ||
+        job.cancelled
+      ) {
+        settleAnalysisWaiter(
+          job.latestWaiter,
+          createStaleAnalysisResult(sessionId)
+        );
+        return;
+      }
+
+      if (
+        outcome.kind === "deadline" ||
+        job.deadlineExceeded ||
+        Date.now() >= job.deadlineAt
+      ) {
+        job.deadlineExceeded = true;
+        requestController.abort();
+        settleAnalysisWaiter(
+          job.latestWaiter,
+          createResult(sessionId, "INCOMPLETE", "ANALYSIS_INCOMPLETE")
+        );
+        return;
+      }
+
+      if (outcome.kind === "error") {
+        if (
+          outcome.error.code === "STALE_CONTEXT" ||
+          (outcome.error.code === "REQUEST_ABORTED" &&
+            state.contextRevision !== requestContextRevision)
+        ) {
+          if (state.contextRevision !== requestContextRevision) {
+            continue;
+          }
+          settleAnalysisWaiter(
+            job.latestWaiter,
+            createStaleAnalysisResult(sessionId)
+          );
+          return;
+        }
+        settleAnalysisWaiter(job.latestWaiter, undefined, outcome.error);
+        return;
+      }
+
+      if (state.contextRevision !== requestContextRevision) {
+        continue;
+      }
+      if (state.revision !== requestRevision) {
+        settleAnalysisWaiter(
+          job.latestWaiter,
+          createStaleAnalysisResult(sessionId)
+        );
+        return;
+      }
+
+      const currentGroundingSegments = getPendingGroundingSegments(state);
+      if (!sameGroundingSegments(groundingSegments, currentGroundingSegments)) {
+        if (currentGroundingSegments.length === 0) {
+          settleAnalysisWaiter(
+            job.latestWaiter,
+            createResult(sessionId, "INCOMPLETE", "ANALYSIS_INCOMPLETE")
+          );
+          return;
+        }
+        continue;
+      }
+
+      const result = applyAnalysisResult(sessionId, state, outcome.analysis);
+      settleAnalysisWaiter(job.latestWaiter, result);
+      return;
+    }
+
+    settleAnalysisWaiter(
+      job.latestWaiter,
+      createResult(sessionId, "INCOMPLETE", "ANALYSIS_INCOMPLETE")
+    );
+  } catch (error) {
+    settleAnalysisWaiter(job.latestWaiter, undefined, error);
+  } finally {
+    if (state.analysisJob === job) {
+      state.analysisJob = null;
+    }
+    clearTimeout(job.deadlineTimer);
+    job.abortController.abort();
+  }
+}
+
+function requestAnalysis(sessionId, state) {
+  return new Promise((resolve, reject) => {
+    const waiter = { resolve, reject, settled: false };
+    if (state.analysisJob) {
+      settleAnalysisWaiter(
+        state.analysisJob.latestWaiter,
+        createStaleAnalysisResult(sessionId)
+      );
+      state.analysisJob.latestWaiter = waiter;
+      return;
+    }
+
+    const job = {
+      latestWaiter: waiter,
+      cancelled: false,
+      deadlineAt: Date.now() + ANALYSIS_DEADLINE_MS,
+      deadlineExceeded: false,
+      abortController: new AbortController(),
+      currentRequestController: null
+    };
+    job.deadlinePromise = new Promise((resolveDeadline) => {
+      job.resolveDeadline = resolveDeadline;
+      job.deadlineTimer = setTimeout(() => {
+        job.deadlineExceeded = true;
+        job.currentRequestController?.abort();
+        resolveDeadline();
+      }, ANALYSIS_DEADLINE_MS);
+      if (typeof job.deadlineTimer.unref === "function") {
+        job.deadlineTimer.unref();
+      }
+    });
+    state.analysisJob = job;
+    void runAnalysisJob(sessionId, state, job);
   });
 }
 
@@ -274,6 +590,19 @@ function cleanupSession(sessionId) {
     throw new TypeError("sessionId must be a non-empty string");
   }
 
+  const state = sessionBuffers.get(sessionId);
+  if (state?.analysisJob) {
+    state.analysisJob.cancelled = true;
+    state.analysisJob.abortController.abort();
+    state.analysisJob.currentRequestController?.abort();
+    clearTimeout(state.analysisJob.deadlineTimer);
+    state.analysisJob.resolveDeadline();
+    settleAnalysisWaiter(
+      state.analysisJob.latestWaiter,
+      createStaleAnalysisResult(sessionId)
+    );
+    state.analysisJob.latestWaiter = null;
+  }
   const removed = sessionBuffers.delete(sessionId);
   clearHistory(sessionId);
   return removed;
@@ -346,51 +675,15 @@ async function handleTranscript(transcript) {
       text
     }))
   });
+  state.contextRevision += 1;
+  state.analysisJob?.currentRequestController?.abort();
 
   if (speaker !== "dispatcher") {
     return createResult(sessionId, "INCOMPLETE", "AWAITING_DISPATCHER");
   }
 
-  const analysisRevision = state.revision;
-  let analysis;
-  try {
-    analysis = await analyzeInstruction(sessionId);
-  } catch (error) {
-    if (error.code === "STALE_CONTEXT") {
-      return createResult(sessionId, "INCOMPLETE", "STALE_ANALYSIS");
-    }
-    throw error;
-  }
-
-  if (
-    sessionBuffers.get(sessionId) !== state ||
-    state.revision !== analysisRevision
-  ) {
-    return createResult(sessionId, "INCOMPLETE", "STALE_ANALYSIS");
-  }
-
-  if (analysis.status === "MATCH" && typeof analysis.text === "string") {
-    return createInstructionResult(
-      sessionId,
-      state,
-      analysis.text,
-      analysis.transcriptIds
-    );
-  }
-
-  if (analysis.status === "CANCELLED") {
-    return cancelActiveInstruction(
-      sessionId,
-      state,
-      analysis.transcriptIds
-    );
-  }
-
-  if (analysis.status === "NO_MATCH" || analysis.status === "INCOMPLETE") {
-    return createResult(sessionId, analysis.status);
-  }
-
-  throw new Error("AI analysis returned an unsupported status");
+  appendPendingDispatcherMessage(state, completedSegments);
+  return requestAnalysis(sessionId, state);
 }
 
 module.exports = {

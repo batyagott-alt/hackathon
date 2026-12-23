@@ -110,6 +110,18 @@ test("integrated animations stay approval-gated through the shared interface", {
   }
 });
 
+test("doNotMatch rules exclude prototype candidates before ranking", { skip: !RUN_TESTS }, async () => {
+  const decision = await getVisualMatchDecision(
+    "Apply abdominal thrusts to help someone who is choking.",
+  );
+
+  assert.equal(
+    decision.candidates.some(({ id }) => id === "choking"),
+    false,
+  );
+  assert.notEqual(decision.match?.id, "choking");
+});
+
 test("unrelated and negated instructions never return media", { skip: !RUN_TESTS }, async () => {
   const negated = await getVisualMatchDecision("אל תתחיל עיסויי חזה");
   const unrelated = await getVisualMatchDecision("Please order two pizzas for dinner.");
