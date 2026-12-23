@@ -1143,3 +1143,184 @@ test("visual socket controls require an authenticated dispatcher and accept no c
     { sessionId: "session-a", reason: "temporary-disconnect" }
   ]);
 });
+
+test("a cancellation without an instruction ID preserves the newer same-session visual", async () => {
+  const emissions = [];
+  const published = [];
+  const results = [];
+  const activeSessions = new Set(["session-a"]);
+  const coordinator = createInstructionCoordinator({
+    async handleTranscript() {
+      return results.shift();
+    },
+    cleanupTranscriptSession() {},
+    async matchVisualInstruction({ sessionId, instructionId }) {
+      return createMatch(sessionId, instructionId);
+    },
+    getRoomStatus(sessionId) {
+      return activeSessions.has(sessionId) ? "active" : "ended";
+    },
+    emitToRole(sessionId, role, event, payload) {
+      emissions.push({ sessionId, role, event, payload });
+    },
+    onInstructionResult(result) {
+      published.push(result);
+    }
+  });
+
+  results.push(matchResult("older-instruction"));
+  await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  results.push(matchResult("newer-instruction"));
+  const newer = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(newer.visualStatus, "pending");
+
+  results.push({ sessionId: "session-a", status: "CANCELLED" });
+  const cancellation = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+
+  assert.equal(cancellation.status, "CANCELLED");
+  assert.equal(cancellation.instructionId, undefined);
+  assert.deepEqual(published.map(({ status }) => status), ["MATCH", "MATCH"]);
+  assert.deepEqual(
+    emissions
+      .filter((entry) => entry.event === "visual:clear")
+      .map((entry) => [entry.sessionId, entry.role, entry.payload.instructionId]),
+    [
+      ["session-a", "citizen", "older-instruction"],
+      ["session-a", "dispatcher", "older-instruction"]
+    ]
+  );
+  assert.equal(
+    emissions.some((entry) => entry.event === "visual:cancelled"),
+    false
+  );
+  await coordinator.approve("session-a", "newer-instruction");
+  assert.equal(emissions.at(-1).event, "visual:display");
+  assert.equal(emissions.at(-1).payload.instructionId, "newer-instruction");
+  assert.equal(
+    emissions.some(
+      (entry) =>
+        entry.event === "visual:clear" &&
+        entry.payload.instructionId === "newer-instruction"
+    ),
+    false,
+    "the cancellation without an ID cannot clear the current instruction"
+  );
+});
+
+test("a cancellation clears only the pending proposal for its own instruction", async () => {
+  const emissions = [];
+  const results = [];
+  const activeSessions = new Set(["session-a"]);
+  const coordinator = createInstructionCoordinator({
+    async handleTranscript() {
+      return results.shift();
+    },
+    cleanupTranscriptSession() {},
+    async matchVisualInstruction({ sessionId, instructionId }) {
+      return createMatch(sessionId, instructionId);
+    },
+    getRoomStatus(sessionId) {
+      return activeSessions.has(sessionId) ? "active" : "ended";
+    },
+    emitToRole(sessionId, role, event, payload) {
+      emissions.push({ sessionId, role, event, payload });
+    }
+  });
+
+  results.push(matchResult("instruction-1"));
+  const pending = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(pending.visualStatus, "pending");
+
+  results.push({
+    sessionId: "session-a",
+    status: "CANCELLED",
+    instructionId: "instruction-1"
+  });
+  const cancellation = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+
+  assert.equal(cancellation.status, "CANCELLED");
+  assert.equal(cancellation.instructionId, "instruction-1");
+  assert.deepEqual(
+    emissions
+      .filter((entry) => entry.event === "visual:clear")
+      .map((entry) => [entry.role, entry.payload.instructionId]),
+    [
+      ["citizen", "instruction-1"],
+      ["dispatcher", "instruction-1"]
+    ]
+  );
+  await assert.rejects(
+    coordinator.approve("session-a", "instruction-1"),
+    (error) => error.code === "VISUAL_APPROVAL_NOT_AVAILABLE"
+  );
+});
+
+test("a cancellation clears an approved visual for the same instruction only", async () => {
+  const emissions = [];
+  const results = [];
+  const activeSessions = new Set(["session-a"]);
+  const coordinator = createInstructionCoordinator({
+    async handleTranscript() {
+      return results.shift();
+    },
+    cleanupTranscriptSession() {},
+    async matchVisualInstruction({ sessionId, instructionId }) {
+      return createMatch(sessionId, instructionId);
+    },
+    getRoomStatus(sessionId) {
+      return activeSessions.has(sessionId) ? "active" : "ended";
+    },
+    emitToRole(sessionId, role, event, payload) {
+      emissions.push({ sessionId, role, event, payload });
+    }
+  });
+
+  results.push(matchResult("instruction-1"));
+  await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  await coordinator.approve("session-a", "instruction-1");
+  assert.equal(emissions.at(-1).event, "visual:display");
+
+  results.push({
+    sessionId: "session-a",
+    status: "CANCELLED",
+    instructionId: "instruction-1"
+  });
+  const cancellation = await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+
+  assert.equal(cancellation.status, "CANCELLED");
+  assert.equal(cancellation.instructionId, "instruction-1");
+  const clears = emissions.filter((entry) => entry.event === "visual:clear");
+  assert.deepEqual(
+    clears.map((entry) => [entry.role, entry.payload.instructionId]),
+    [
+      ["citizen", "instruction-1"],
+      ["dispatcher", "instruction-1"]
+    ]
+  );
+  assert.equal(clears[0].payload.reason, "instruction-cancelled");
+  await assert.rejects(
+    coordinator.cancelVisualization("session-a", "instruction-1"),
+    (error) => error.code === "STALE_INSTRUCTION"
+  );
+});

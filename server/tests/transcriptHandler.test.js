@@ -2207,3 +2207,137 @@ test("cleanup resets the active instruction for a reused session ID", async (t) 
 
   assert.notEqual(afterCleanup.instructionId, first.instructionId);
 });
+
+test("an explicit cancellation with no active instruction stays CANCELLED", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const cancellationEvent = createTranscript(sessionId, {
+    text: "Cancel that instruction."
+  });
+  mockAIResponses(t, [
+    { status: "CANCELLED", text: cancellationEvent.text }
+  ]);
+
+  const result = await handleTranscript(cancellationEvent);
+
+  assert.equal(result.status, "CANCELLED");
+  assert.equal(result.instructionId, undefined);
+  assert.deepEqual(result.cancellationTranscriptIds, [
+    cancellationEvent.transcriptId
+  ]);
+});
+
+test("a prohibition with no active instruction is still held instead of cancelled", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const prohibition = createTranscript(sessionId, {
+    text: "Don't open the door."
+  });
+  mockAIResponses(t, [
+    { status: "CANCELLED", text: prohibition.text }
+  ]);
+
+  const result = await handleTranscript(prohibition);
+
+  assert.equal(result.status, "NO_MATCH");
+  assert.equal(result.reason, "NEGATED_SOURCE");
+  assert.equal(result.instructionId, undefined);
+});
+
+test("a repeated explicit cancellation stays CANCELLED and creates no instruction", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const events = [0, 1, 2].map(() => createTranscript(sessionId, {
+    text: "Cancel that instruction."
+  }));
+  mockAIResponses(t, events.map((event) => ({
+    status: "CANCELLED",
+    text: event.text
+  })));
+
+  for (const event of events) {
+    const result = await handleTranscript(event);
+    assert.equal(result.status, "CANCELLED");
+    assert.equal(result.instructionId, undefined);
+    assert.deepEqual(result.cancellationTranscriptIds, [event.transcriptId]);
+  }
+});
+
+test("a cancellation while analysis is pending creates no suggestion", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const pendingEvent = createTranscript(sessionId, {
+    text: "Please point to the door."
+  });
+  const cancellationEvent = createTranscript(sessionId, {
+    text: "Cancel that instruction."
+  });
+  let resolvePendingResponse;
+  let notifyPendingRequest;
+  const pendingRequestStarted = new Promise((resolve) => {
+    notifyPendingRequest = resolve;
+  });
+  mockControlledAI(t, (_conversation, requestIndex) => {
+    if (requestIndex === 0) {
+      notifyPendingRequest();
+      return new Promise((resolve) => {
+        resolvePendingResponse = () => resolve({
+          status: "MATCH",
+          text: pendingEvent.text,
+          transcriptIds: [pendingEvent.transcriptId]
+        });
+      });
+    }
+    return {
+      status: "CANCELLED",
+      text: cancellationEvent.text,
+      transcriptIds: [cancellationEvent.transcriptId]
+    };
+  });
+
+  const pendingResultPromise = handleTranscript(pendingEvent);
+  await pendingRequestStarted;
+  const cancellationResultPromise = handleTranscript(cancellationEvent);
+  resolvePendingResponse();
+
+  const [pendingResult, cancellationResult] = await Promise.all([
+    pendingResultPromise,
+    cancellationResultPromise
+  ]);
+
+  assert.equal(pendingResult.reason, "STALE_ANALYSIS");
+  assert.equal(cancellationResult.status, "CANCELLED");
+  assert.equal(cancellationResult.instructionId, undefined);
+  assert.deepEqual(cancellationResult.cancellationTranscriptIds, [
+    cancellationEvent.transcriptId
+  ]);
+});
+
+test("a cancelled instruction is not resurrected by a later identical instruction", async (t) => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const activeEvent = createTranscript(sessionId, {
+    text: "Please raise your hand."
+  });
+  const cancellationEvent = createTranscript(sessionId, {
+    text: "Cancel that instruction."
+  });
+  const repeatedEvent = createTranscript(sessionId, {
+    text: "Please raise your hand."
+  });
+  mockAIResponses(t, [
+    { status: "MATCH", text: activeEvent.text },
+    { status: "CANCELLED", text: cancellationEvent.text },
+    { status: "MATCH", text: repeatedEvent.text }
+  ]);
+
+  const active = await handleTranscript(activeEvent);
+  const cancellation = await handleTranscript(cancellationEvent);
+  const repeated = await handleTranscript(repeatedEvent);
+
+  assert.equal(cancellation.status, "CANCELLED");
+  assert.equal(cancellation.instructionId, active.instructionId);
+  assert.equal(repeated.status, "MATCH");
+  assert.notEqual(repeated.instructionId, active.instructionId);
+  assert.equal(repeated.replacesInstructionId, undefined);
+});

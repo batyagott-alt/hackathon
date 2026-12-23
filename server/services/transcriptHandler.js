@@ -384,10 +384,9 @@ function applyAnalysisResult(sessionId, state, analysis) {
   }
 
   if (analysis.status === "CANCELLED") {
-    if (
-      !state.activeInstruction ||
-      !isCancellationGrounded(state, analysis.text)
-    ) {
+    // An explicit cancellation with nothing active still returns CANCELLED with
+    // no instructionId; only a cancellation the transcript cannot ground is held.
+    if (!isCancellationGrounded(state, analysis.text)) {
       state.pendingDispatcherMessages = [];
       return createResult(sessionId, "NO_MATCH", "NEGATED_SOURCE");
     }

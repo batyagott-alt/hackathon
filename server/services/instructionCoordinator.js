@@ -335,12 +335,11 @@ function createInstructionCoordinator({
     }
 
     if (result.status === "CANCELLED") {
-      const cancelledId = result.instructionId || session.activeInstructionId;
-      if (
-        result.instructionId &&
-        session.activeInstructionId &&
-        result.instructionId !== session.activeInstructionId
-      ) {
+      const cancelledId = result.instructionId;
+      if (typeof cancelledId !== "string" || cancelledId.trim() === "") {
+        return result;
+      }
+      if (cancelledId !== session.activeInstructionId) {
         return { sessionId, status: "STALE" };
       }
 
