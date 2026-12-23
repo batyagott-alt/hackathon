@@ -62,6 +62,29 @@ function createTranscriptInstructionBridge({
   }
 
   const sessionTasks = new Map();
+  // Only instruction analysis waits. Subscribers for captions and translation
+  // receive the original events immediately, with their original boundaries.
+  const pending = new Map();
+  function release(sessionId, continued = false) {
+    const entry = pending.get(sessionId);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    pending.delete(sessionId);
+    enqueueTranscript(continued ? { ...entry.transcript, speechFinal: false } : entry.transcript);
+  }
+
+  function receiveTranscript(transcript) {
+    if (!transcript || disposed || endingSessions.has(transcript.sessionId)) return;
+    if (transcript.speaker !== "dispatcher") return enqueueTranscript(transcript);
+    const { sessionId } = transcript;
+    const previous = pending.get(sessionId);
+    if (!transcript.isFinal) return;
+    if (previous && previous.transcript.transcriptId === transcript.transcriptId) return;
+    release(sessionId, true);
+    if (!transcript.speechFinal) return enqueueTranscript(transcript);
+    const timer = setTimeout(() => release(sessionId), 300);
+    pending.set(sessionId, { transcript, timer });
+  }
   const activeStreams = new Set();
   const streamWaiters = new Map();
   const endingSessions = new Set();
@@ -179,9 +202,14 @@ function createTranscriptInstructionBridge({
   }
 
   const unsubscribeTranscripts = transcriptionService.subscribeTranscripts(
-    enqueueTranscript,
+    receiveTranscript,
     { finalizedOnly: true }
   );
+  const unsubscribeActivity = transcriptionService.on("transcript", event => {
+    if (event.speaker === "dispatcher" && !event.isFinal && event.text?.trim()) {
+      pending.get(event.sessionId)?.timer.refresh();
+    }
+  });
   const unsubscribeStreamStarted = transcriptionService.on(
     "stream:started",
     ({ sessionId, speaker }) => {
@@ -206,6 +234,10 @@ function createTranscriptInstructionBridge({
     }
 
     const tasks = sessionTasks.get(sessionId);
+    if (pending.has(sessionId)) {
+      release(sessionId);
+      return flushSession(sessionId, timeoutMs);
+    }
     if (!tasks || tasks.size === 0) {
       return true;
     }
@@ -319,6 +351,8 @@ function createTranscriptInstructionBridge({
   }
 
   async function closeCoordinatorSession(sessionId, reason = "session-cleaned") {
+    clearTimeout(pending.get(sessionId)?.timer);
+    pending.delete(sessionId);
     if (endingSessions.has(sessionId)) {
       return;
     }
@@ -335,7 +369,10 @@ function createTranscriptInstructionBridge({
       return;
     }
     disposed = true;
+    for (const entry of pending.values()) clearTimeout(entry.timer);
+    pending.clear();
     unsubscribeTranscripts();
+    unsubscribeActivity();
     unsubscribeStreamStarted();
     unsubscribeStreamClosed();
     for (const [key] of streamWaiters) {

@@ -103,6 +103,31 @@ function medicalPrototypeMetadata(medicalReviewStatus = "unreviewed_prototype") 
   };
 }
 
+test(
+  "negation holds notify only the dispatcher and never invoke visual matching",
+  async () => {
+    const held = { status: "NO_MATCH", reason: "NEGATED_SOURCE" };
+    const { coordinator, emissions, getMatchCount } = createCoordinatorHarness({
+      results: [held, { status: "NO_MATCH" }, held]
+    });
+    for (let n = 0; n < 3; n++) {
+      await coordinator.processTranscript({
+        sessionId: "session-a",
+        speaker: "dispatcher"
+      });
+    }
+    assert.equal(getMatchCount(), 0);
+    assert.deepEqual(
+      emissions,
+      Array(2).fill({
+        sessionId: "session-a",
+        role: "dispatcher",
+        event: "instruction:held",
+        payload: { sessionId: "session-a", reason: "NEGATED_SOURCE" }
+      })
+    );
+  });
+
 test("controlled mode is the default and approval is required before display", async () => {
   const harness = createCoordinatorHarness({
     results: [matchResult("instruction-1")]
@@ -129,6 +154,15 @@ test("controlled mode is the default and approval is required before display", a
   assert.equal(emissions.at(-1).payload.text, "Raise your hand.");
 
   await coordinator.cancelVisualization("session-a", "instruction-1");
+  assert.deepEqual(
+    emissions
+      .filter(({ event }) => event === "visual:clear")
+      .map(({ role, payload }) => ({ role, instructionId: payload.instructionId })),
+    [
+      { role: "citizen", instructionId: "instruction-1" },
+      { role: "dispatcher", instructionId: "instruction-1" }
+    ]
+  );
   assert.equal(emissions.at(-2).event, "visual:clear");
   assert.equal(emissions.at(-1).event, "visual:cancelled");
   assert.equal(harness.getMatchCount(), 1);
@@ -726,6 +760,7 @@ test("cleans transcript analysis before waiting for visual cleanup notifications
   const transcriptCleanup = [];
   const emissions = [];
   const matchResultValue = matchResult("instruction-ending");
+  let holdFirstVisualClear = true;
   const coordinator = createInstructionCoordinator({
     async handleTranscript() {
       return matchResultValue;
@@ -744,7 +779,8 @@ test("cleans transcript analysis before waiting for visual cleanup notifications
     },
     async emitToRole(_sessionId, role, event) {
       emissions.push({ role, event });
-      if (event === "visual:clear") {
+      if (event === "visual:clear" && holdFirstVisualClear) {
+        holdFirstVisualClear = false;
         visualClearStarted.resolve();
         await new Promise((resolve) => {
           releaseVisualClear = resolve;
@@ -766,6 +802,12 @@ test("cleans transcript analysis before waiting for visual cleanup notifications
   releaseVisualClear();
   resolveMatch(createMatch("session-a", "instruction-ending"));
   await Promise.all([closing, processing]);
+  assert.deepEqual(
+    emissions
+      .filter(({ event }) => event === "visual:clear")
+      .map(({ role }) => role),
+    ["citizen", "dispatcher"]
+  );
   assert.equal(
     emissions.some(({ event }) =>
       ["visual:proposal", "visual:display"].includes(event)

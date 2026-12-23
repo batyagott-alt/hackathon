@@ -28,6 +28,7 @@ export class VoiceCallSession {
     audioWorkletUrl,
     onStatus,
     onAudioStatus,
+    onTransportNotice = () => {},
     onError,
     onMicrophoneChange,
     onRemoteStream
@@ -39,6 +40,7 @@ export class VoiceCallSession {
     this.polite = role === "citizen";
     this.onStatus = onStatus;
     this.onAudioStatus = onAudioStatus;
+    this.onTransportNotice = onTransportNotice;
     this.onError = onError;
     this.onMicrophoneChange = onMicrophoneChange;
     this.onRemoteStream = onRemoteStream;
@@ -255,7 +257,11 @@ export class VoiceCallSession {
       return;
     }
 
+    this.onTransportNotice("");
     const streamer = new AudioChunkStreamer({
+      onTransportNotice: (notice) => {
+        if (this.audioStreamer === streamer) this.onTransportNotice(notice);
+      },
       stream: this.localStream,
       socket: this.socket,
       sessionId: this.sessionId,
@@ -358,6 +364,7 @@ export class VoiceCallSession {
   }
 
   stopAudioStreamer(sendEnd) {
+    this.onTransportNotice("");
     const streamer = this.audioStreamer;
     if (!streamer) {
       return Promise.resolve();

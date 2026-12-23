@@ -21,6 +21,7 @@ export class AudioChunkStreamer {
     muted,
     workletUrl,
     onStatus,
+    onTransportNotice = () => {},
     onError,
     AudioContextClass,
     AudioWorkletNodeClass,
@@ -36,6 +37,15 @@ export class AudioChunkStreamer {
     this.muted = Boolean(muted);
     this.workletUrl = workletUrl;
     this.onStatus = onStatus;
+    this.onTransportNotice = onTransportNotice;
+    this.slow = false;
+    this.retryNotice = "";
+    this.handleConnection = (event) => {
+      if (!this.streamId || event.streamId !== this.streamId || this.stopping) return;
+      this.retryNotice = event.state === "reconnecting"
+        ? `Reconnecting transcription (${event.attempt}/${event.limit})` : "";
+      this.reportTransport();
+    };
     this.onError = onError;
     this.AudioContextClass = AudioContextClass;
     this.AudioWorkletNodeClass = AudioWorkletNodeClass;
@@ -66,6 +76,18 @@ export class AudioChunkStreamer {
     this.flushResolver = null;
     this.expectedWorkletSequence = 0;
 
+    this.handleServerStop = (event) => {
+      if (!this.streamId || event?.streamId !== this.streamId || this.stopped) return;
+      this.started = false;
+      this.serverCleanupRequired = false;
+      this.active = false;
+      this.chunkQueue.length = 0;
+      // The server already closed this stream, so no local drain is needed.
+      for (const waiter of [...this.idleWaiters]) waiter.resolve();
+      this.flushResolver?.();
+      if (!this.stopping) this.onStatus("Audio processing unavailable");
+      void this.stop(false);
+    };
     this.handleDisconnect = () => {
       this.connectionLost = true;
       this.chunkQueue.length = 0;
@@ -92,6 +114,8 @@ export class AudioChunkStreamer {
     }
 
     this.socket.on("disconnect", this.handleDisconnect);
+    this.socket.on("audio:stopped", this.handleServerStop);
+    this.socket.on("transcription:connection", this.handleConnection);
     try {
       const AudioContextConstructor =
         this.AudioContextClass || globalThis.AudioContext;
@@ -102,6 +126,11 @@ export class AudioChunkStreamer {
       }
 
       this.context = new AudioContextConstructor({ latencyHint: "interactive" });
+      this.context.onstatechange = () => {
+        if (!this.stopping && !this.stopped && this.context.state !== "running") {
+          console.warn("[STT] microphone processing", this.speaker, this.context.state);
+        }
+      };
       if (!this.context.audioWorklet) {
         throw new Error("This browser does not support AudioWorklet.");
       }
@@ -175,6 +204,8 @@ export class AudioChunkStreamer {
       await this.releaseAudioGraph();
       this.stopped = true;
       this.socket.off("disconnect", this.handleDisconnect);
+      this.socket.off("audio:stopped", this.handleServerStop);
+      this.socket.off("transcription:connection", this.handleConnection);
       this.onStatus("Audio processing unavailable");
       throw error;
     }
@@ -274,6 +305,10 @@ export class AudioChunkStreamer {
     this.pumpQueue();
   }
 
+  reportTransport() {
+    this.onTransportNotice(this.retryNotice || (this.slow ? "Slow connection — transcription delayed" : ""));
+  }
+
   pumpQueue() {
     if (this.stopped || !this.active || !this.socket.connected) return;
     while (this.chunkQueue.length > 0 && this.isTransportWritable()) {
@@ -294,6 +329,12 @@ export class AudioChunkStreamer {
       if (transport && transport.writable === false) {
         this.transportBusy = true;
       }
+    }
+    // Three 100 ms chunks waiting in the browser. This only affects the UI.
+    const slow = this.chunkQueue.length >= 3;
+    if (slow !== this.slow) {
+      this.slow = slow;
+      this.reportTransport();
     }
     this.resolveIdleWaiters();
   }
@@ -355,7 +396,7 @@ export class AudioChunkStreamer {
   async endServerStream() {
     if (!this.started || !this.socket.connected || this.connectionLost) return;
     await this.waitForQueueIdle(this.endAckTimeoutMs);
-    if (!this.socket.connected || this.connectionLost) return;
+    if (!this.started || !this.socket.connected || this.connectionLost) return;
     await this.emitWithAcknowledgement(
       "audio:end",
       {
@@ -448,6 +489,9 @@ export class AudioChunkStreamer {
     this.rejectIdleWaiters(new Error("Audio streaming stopped."));
     this.detachTransport();
     this.socket.off("disconnect", this.handleDisconnect);
+    this.socket.off("audio:stopped", this.handleServerStop);
+    this.socket.off("transcription:connection", this.handleConnection);
+    this.onTransportNotice("");
     await this.releaseAudioGraph();
     this.onStatus("Audio transmission stopped");
   }
@@ -472,6 +516,7 @@ export class AudioChunkStreamer {
       this.sourceNode?.disconnect();
       this.silenceGain?.disconnect();
       if (this.context && this.context.state !== "closed") {
+        this.context.onstatechange = null;
         await this.context.close().catch((error) => {
           this.onError(`Could not close the audio processor: ${error.message}`);
         });

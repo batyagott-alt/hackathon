@@ -224,16 +224,49 @@ test("simultaneous sessions keep profiles and speaker language state independent
   assert.equal(service.getSessionState("session-b").speakers.citizen.provisionalCommunicationLanguage, "fr");
 });
 
-test("language hints use the normalized dispatcher profile and remain absent for citizens", () => {
+test("transcription hints are separate from understood languages", () => {
   const service = createLanguageService();
+
   service.setDispatcherProfile("hints", {
-    primaryLanguage: "EN-us",
-    supportedLanguages: ["fr", "he", "en"]
+    primaryLanguage: "en",
+    supportedLanguages: ["fr", "he", "en"],
+    transcriptionLanguages: ["he", "en", "he"]
   });
 
-  assert.deepEqual(service.getDeepgramLanguageHints("hints", "dispatcher"), ["fr", "he", "en"]);
-  assert.deepEqual(service.getDeepgramLanguageHints("hints", "citizen"), []);
-  assert.equal(normalizeLanguageCode("he-il"), "he-IL");
+  assert.deepEqual(
+    service.getDeepgramLanguageHints(
+      "hints",
+      "dispatcher"
+    ),
+    ["he", "en"]
+  );
+
+  assert.deepEqual(
+    service.getDeepgramLanguageHints(
+      "hints",
+      "citizen"
+    ),
+    []
+  );
+
+  service.setDispatcherProfile("automatic", {
+    primaryLanguage: "en"
+  });
+
+  assert.deepEqual(
+    service.getDeepgramLanguageHints(
+      "automatic",
+      "dispatcher"
+    ),
+    []
+  );
+
+  assert.throws(() => {
+    service.setDispatcherProfile("invalid", {
+      primaryLanguage: "en",
+      transcriptionLanguages: ["xx"]
+    });
+  }, /Unsupported transcription language/);
 });
 
 test("stabilization thresholds are configurable", () => {

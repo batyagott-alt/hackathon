@@ -167,3 +167,32 @@
     font-size: 13px;
   }
 }
+.transcription-notice {
+  grid-column: 1 / -1;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  display: flex;
+  gap: .75rem;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  background: #fff4da;
+  color: #633600;
+  border: 1px solid #e5bc72;
+  border-radius: .75rem;
+  padding: .65rem 1rem;
+  font: 600 14px/1.4 system-ui, sans-serif;
+}
+.dispatcher-call__controls .dispatcher-call__voice:has(.transcription-notice) {
+  flex-wrap: wrap;
+}
+.transcription-notice button {
+  color: white;
+  background: #633600;
+  padding: .5rem;
+  border: 0;
+  border-radius: .4rem;
+  cursor: pointer;
+}

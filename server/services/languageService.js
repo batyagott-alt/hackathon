@@ -33,6 +33,36 @@ function languagesMatch(first, second) {
   return Boolean(firstKey && secondKey && firstKey === secondKey);
 }
 
+const TRANSCRIPTION_LANGUAGE_CODES = new Set(
+  "af ar be bn bs bg ca zh hr cs da nl en et fi fr gl de el gu he hi hu id it ja kn ko lv lt mk ms mr no fa pl pt ro ru sr sk sl es sv tl ta te th tr uk vi xh zu".split(" ")
+);
+
+function normalizeTranscriptionLanguages(value = []) {
+  if (!Array.isArray(value)) {
+    throw new TypeError(
+      "transcriptionLanguages must be an array."
+    );
+  }
+
+  const result = [];
+
+  for (const entry of value) {
+    const code = getLanguageKey(entry);
+
+    if (!code || !TRANSCRIPTION_LANGUAGE_CODES.has(code)) {
+      throw new TypeError(
+        "Unsupported transcription language code."
+      );
+    }
+
+    if (!result.includes(code)) {
+      result.push(code);
+    }
+  }
+
+  return result;
+}
+
 function normalizeDispatcherProfile(profile) {
   if (!profile || typeof profile !== "object" || Array.isArray(profile)) {
     throw new TypeError("Dispatcher profile must be an object.");
@@ -65,7 +95,14 @@ function normalizeDispatcherProfile(profile) {
     }
   }
 
-  return { primaryLanguage, supportedLanguages };
+  return {
+    primaryLanguage,
+    supportedLanguages,
+    transcriptionLanguages:
+      normalizeTranscriptionLanguages(
+        profile.transcriptionLanguages
+      )
+  };
 }
 
 function normalizeStabilizationOptions(options) {
@@ -248,7 +285,8 @@ function createLanguageService(options = {}) {
       dispatcherProfile: session.dispatcherProfile
         ? {
           primaryLanguage: session.dispatcherProfile.primaryLanguage,
-          supportedLanguages: [...session.dispatcherProfile.supportedLanguages]
+          supportedLanguages: [...session.dispatcherProfile.supportedLanguages],
+          transcriptionLanguages: [...session.dispatcherProfile.transcriptionLanguages]
         }
         : null,
       speakers: {
@@ -559,7 +597,8 @@ function createLanguageService(options = {}) {
     return {
       dispatcherProfile: {
         primaryLanguage: session.dispatcherProfile.primaryLanguage,
-        supportedLanguages: [...session.dispatcherProfile.supportedLanguages]
+        supportedLanguages: [...session.dispatcherProfile.supportedLanguages],
+        transcriptionLanguages: [...session.dispatcherProfile.transcriptionLanguages]
       },
       sessionState: snapshotSession(session),
       routingUpdates
@@ -568,30 +607,24 @@ function createLanguageService(options = {}) {
 
   function getDeepgramLanguageHints(sessionId, speaker) {
     if (!SPEAKERS.has(speaker)) {
-      throw new TypeError('speaker must be "dispatcher" or "citizen".');
+      throw new TypeError(
+        'speaker must be "dispatcher" or "citizen".'
+      );
     }
+
     if (speaker === "citizen") {
       return [];
     }
 
     const session = getSession(sessionId);
+
     if (!session.dispatcherProfile) {
       return [];
     }
 
-    const hints = [];
-    const seen = new Set();
-    for (const language of [
-      ...session.dispatcherProfile.supportedLanguages,
-      session.dispatcherProfile.primaryLanguage
-    ]) {
-      const key = getLanguageKey(language);
-      if (!seen.has(key)) {
-        seen.add(key);
-        hints.push(language);
-      }
-    }
-    return hints;
+    return [
+      ...session.dispatcherProfile.transcriptionLanguages
+    ];
   }
 
   function updateTranscription(sessionId, speaker, transcription) {
@@ -691,7 +724,8 @@ function createLanguageService(options = {}) {
       dispatcherProfile: session.dispatcherProfile
         ? {
           primaryLanguage: session.dispatcherProfile.primaryLanguage,
-          supportedLanguages: [...session.dispatcherProfile.supportedLanguages]
+          supportedLanguages: [...session.dispatcherProfile.supportedLanguages],
+          transcriptionLanguages: [...session.dispatcherProfile.transcriptionLanguages]
         }
         : null,
       routing,
@@ -753,6 +787,7 @@ function createLanguageService(options = {}) {
 }
 
 module.exports = {
+  transcriptionLanguageCodes: Object.freeze([...TRANSCRIPTION_LANGUAGE_CODES]),
   DEFAULT_STABILIZATION,
   createLanguageService,
   normalizeLanguageCode,

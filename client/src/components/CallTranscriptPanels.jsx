@@ -58,6 +58,7 @@ function CallTranscriptPanels({ socket, sessionId, speaker }) {
         onCancelInstruction={transcript.cancelInstruction}
       />
       <LanguageProfilePanel
+        socket={socket}
         speaker={speaker}
         profile={profile}
         languageState={transcript.languageStates}

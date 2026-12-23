@@ -178,13 +178,15 @@ function createInstructionCoordinator({
         });
       }
     }
-    await notify(sessionId, "citizen", "visual:clear", {
-      sessionId,
-      instructionId,
-      reason
-    }, {
-      allowDuringEnding: true
-    });
+    for (const role of ["citizen", "dispatcher"]) {
+      await notify(sessionId, role, "visual:clear", {
+        sessionId,
+        instructionId,
+        reason
+      }, {
+        allowDuringEnding: true
+      });
+    }
   }
 
   function isCurrentMatch(
@@ -362,6 +364,11 @@ function createInstructionCoordinator({
       typeof result.text !== "string" ||
       result.text.trim() === ""
     ) {
+      if (result.status === "NO_MATCH" && result.reason === "NEGATED_SOURCE") {
+        await notify(sessionId, "dispatcher", "instruction:held", {
+          sessionId, reason: result.reason
+        });
+      }
       return result;
     }
 

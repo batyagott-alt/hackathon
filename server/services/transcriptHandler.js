@@ -120,6 +120,8 @@ function createSessionBuffer() {
       dispatcher: createSpeakerBuffer(),
       citizen: createSpeakerBuffer()
     },
+    pendingNegation: false,
+    negativeIds: new Set(),
     seenTranscriptIds: new Set(),
     seenFingerprints: new Set(),
     fingerprintOrder: []
@@ -515,7 +517,26 @@ function normalizeInstructionText(text) {
     .toLowerCase();
 }
 
+function markNegativeSources(state, utteranceText, ids) {
+  // Never turn a negative source into an affirmative visual, even when the
+  // analyzer returns only the verb from the second half of a broken sentence.
+  const normalized = utteranceText.toLowerCase().replace(/[\u0591-\u05c7]/g, "")
+    .replace(/[’‘]/g, "'").replace(/[^\p{L}'\s]/gu, " ").trim();
+  const negative = state.pendingNegation ||
+    /(?:^|\s)(?:לא|אסור|not|never|don't|dont|no)(?:\s|$)/u.test(normalized) ||
+    /(?:^|\s)אל(?:$|\s+ת)/u.test(normalized);
+  state.pendingNegation = /(?:^|\s)(?:אל|לא|אסור|אל\s+תעש[הוי]|don't|dont|never|not|do\s+not\s+do)$/u.test(normalized);
+  if (!negative) return;
+  for (const id of ids) state.negativeIds.add(id);
+  while (state.negativeIds.size > MAX_RECENT_EVENT_FINGERPRINTS) {
+    state.negativeIds.delete(state.negativeIds.values().next().value);
+  }
+}
+
 function createInstructionResult(sessionId, state, text, transcriptIds) {
+  if (transcriptIds.some(id => state.negativeIds.has(id))) {
+    return createResult(sessionId, "NO_MATCH", "NEGATED_SOURCE");
+  }
   const activeInstruction = state.activeInstruction;
   if (
     activeInstruction &&
@@ -640,6 +661,7 @@ async function handleTranscript(transcript) {
     return createResult(sessionId, "INCOMPLETE", "EMPTY_SPEECH_ENDPOINT");
   }
 
+  if (speaker === "dispatcher") markNegativeSources(state, utteranceText, transcriptIds);
   addMessage(sessionId, {
     speaker,
     text: utteranceText,

@@ -36,6 +36,7 @@ export function subscribeToVisualCallEvents(
   role,
   {
     onProposal = () => {},
+    onHeld = () => {},
     onDisplay = () => {},
     onClear = () => {},
     onRoomActive = () => {},
@@ -58,6 +59,9 @@ export function subscribeToVisualCallEvents(
   };
 
   if (role === "dispatcher") {
+    subscribe("instruction:held", payload => {
+      if (payload?.sessionId === sessionId && payload.reason === "NEGATED_SOURCE") onHeld();
+    });
     subscribe("visual:proposal", (payload) => {
       if (!isVisualPayload(payload, sessionId)) {
         return;
@@ -75,11 +79,21 @@ export function subscribeToVisualCallEvents(
       }
     });
 
+    subscribe("visual:clear", (payload) => {
+      if (
+        payload?.sessionId === sessionId &&
+        typeof payload.instructionId === "string" &&
+        payload.instructionId === activeInstructionId
+      ) {
+        clear(payload);
+      }
+    });
+
     for (const event of ["visual:no-match", "visual:unavailable"]) {
       subscribe(event, (payload) => {
         if (
           payload?.sessionId === sessionId &&
-          typeof payload.instructionId === "string"
+          payload.instructionId === activeInstructionId
         ) {
           clear({ ...payload, reason: event });
         }

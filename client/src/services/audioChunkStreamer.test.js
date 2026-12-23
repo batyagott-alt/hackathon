@@ -158,6 +158,7 @@ class FakeSocket {
 }
 
 function createStreamer({
+  onTransportNotice,
   socket = new FakeSocket(),
   sessionId = "session-audio",
   speaker = "dispatcher",
@@ -171,6 +172,7 @@ function createStreamer({
   const errors = [];
   const stream = { id: `local-microphone-${sessionId}-${speaker}` };
   const streamer = new AudioChunkStreamer({
+    onTransportNotice,
     stream,
     socket,
     sessionId,
@@ -200,6 +202,59 @@ function emitPcm(streamer, sequence, audio = new ArrayBuffer(3200)) {
     data: { sequence, audio }
   });
 }
+
+test("delay and retry notices clear independently without losing queued PCM", async () => {
+  const notices = [];
+  const { streamer, socket } = createStreamer({ onTransportNotice: value => notices.push(value) });
+  await streamer.start();
+  const update = (state, streamId = "test-stream") => {
+    for (const listener of socket.listeners.get("transcription:connection")) {
+      listener({ state, streamId, attempt: 1, limit: 3 });
+    }
+  };
+  update("reconnecting", "old");
+  assert.deepEqual(notices, []);
+  socket.io.engine.transport.writable = false;
+  for (let n = 0; n < 3; n++) emitPcm(streamer, n);
+  assert.match(notices.at(-1), /Slow connection/);
+  update("reconnecting");
+  socket.io.engine.drain();
+  assert.match(notices.at(-1), /1\/3/);
+  update("connected");
+  assert.equal(notices.at(-1), "");
+  assert.equal(socket.events.filter(e => e.event === "audio:chunk").length, 3);
+  await streamer.stop(false);
+  assert.equal(socket.listeners.get("transcription:connection")?.size ?? 0, 0);
+});
+
+test("only a matching server stop enables recovery and discards queued PCM without audio:end", async () => {
+  const { streamer, socket, statuses } = createStreamer();
+  await streamer.start();
+  const listeners = socket.listeners.get("audio:stopped");
+  for (const listener of listeners) listener({ streamId: "previous" });
+  assert.equal(streamer.active, true);
+  socket.io.engine.transport.writable = false;
+  emitPcm(streamer, 0);
+  for (const listener of listeners) listener({ streamId: "test-stream" });
+  await streamer.stopPromise;
+  socket.io.engine.drain();
+  assert.ok(statuses.includes("Audio processing unavailable"));
+  assert.equal(streamer.stopped, true);
+  assert.equal(listeners.size, 0);
+  assert.deepEqual(socket.events.map(({ event }) => event), ["audio:start"]);
+});
+
+test("a server close during local drain cancels the pending audio:end", async () => {
+  const { streamer, socket } = createStreamer();
+  await streamer.start();
+  socket.io.engine.transport.writable = false;
+  const ending = streamer.endServerStream();
+  for (const listener of socket.listeners.get("audio:stopped")) listener({ streamId: "test-stream" });
+  await ending;
+  await streamer.stopPromise;
+  assert.equal(streamer.serverCleanupRequired, false);
+  assert.deepEqual(socket.events.map(({ event }) => event), ["audio:start"]);
+});
 
 test("waits for successful audio:start acknowledgement before sending PCM", async () => {
   const socket = new FakeSocket({ startResponse: "deferred" });
