@@ -66,11 +66,9 @@ test("every catalog item carries the fields the matcher and the client require",
   for (const item of catalog.items) {
     assert.equal(isValidCatalogItem(item), true, `${item.id}: matcher schema`);
     if (item.mimeType === "image/svg+xml") {
-      assert.equal(typeof item.descriptionHe, "string", `${item.id}: Hebrew description`);
-      assert.ok(item.descriptionHe.trim() !== "", `${item.id}: descriptionHe must not be empty`);
       const legacyMetadata = legacySemanticMetadata.find(({ id }) => id === item.id);
       if (legacyMetadata) {
-        assert.deepEqual(item.description, legacyMetadata.description, `${item.id}: legacy descriptions`);
+        assert.equal(item.description.en, legacyMetadata.description.en, `${item.id}: legacy English description`);
         assert.deepEqual(item.semanticFeatures, legacyMetadata.semanticFeatures, `${item.id}: legacy features`);
         assert.equal(typeof item.catalogDescription, "string", `${item.id}: incoming description`);
         assert.ok(item.catalogDescription.trim() !== "", `${item.id}: incoming description must not be empty`);
@@ -137,6 +135,34 @@ test("every catalog item carries the fields the matcher and the client require",
       ALLOWED_REVIEW_STATUSES.includes(item.medicalReviewStatus),
       `${item.id}: medicalReviewStatus`,
     );
+  }
+});
+
+test("catalog tags are English and contain no encoding artifacts", () => {
+  const invalidTag = /[^\x00-\x7F]|\?{2,}|\uFFFD/u;
+  for (const item of catalog.items) {
+    const tagValues = Array.isArray(item.tags)
+      ? item.tags
+      : Object.values(item.tags || {}).flat();
+    for (const tag of [...tagValues, ...(item.catalogTags || [])]) {
+      assert.equal(typeof tag, "string", `${item.id}: tag must be text`);
+      assert.doesNotMatch(tag, invalidTag, `${item.id}: tag must be English and uncorrupted`);
+    }
+  }
+});
+
+test("catalog descriptions and tags contain no Hebrew or encoding artifacts", () => {
+  const invalidDescription = /[\u0590-\u05FF\uFFFD]|\?{2,}/u;
+  for (const item of catalog.items) {
+    assert.equal(item.descriptionHe, undefined, `${item.id}: descriptionHe removed`);
+    assert.equal(item.catalogDescriptionHe, undefined, `${item.id}: catalogDescriptionHe removed`);
+    const descriptions = [
+      ...(typeof item.description === "string" ? [item.description] : Object.values(item.description || {})),
+      item.catalogDescription,
+    ].filter((value) => typeof value === "string");
+    for (const description of descriptions) {
+      assert.doesNotMatch(description, invalidDescription, `${item.id}: English description only`);
+    }
   }
 });
 
@@ -303,7 +329,8 @@ test("source animations are integrated only while their assets exist", () => {
     assert.equal(typeof item.animationStyle, "string", `${item.id}: animation style`);
     assert.ok(item.animationStyle.trim() !== "", `${item.id}: animation style must not be empty`);
     assert.equal(item.mimeType, "image/svg+xml", `${item.id}: original MIME type`);
-    assert.equal(item.titleHe, sourceItem.titleHe, `${item.id}: Hebrew title`);
+    assert.equal(item.title, sourceItem.title, `${item.id}: English title`);
+    assert.equal(item.titleHe, undefined, `${item.id}: no Hebrew title`);
     assert.ok(Array.isArray(item.catalogTags) && item.catalogTags.length > 0, `${item.id}: incoming tags`);
     assert.equal(typeof item.catalogDescription, "string", `${item.id}: incoming description`);
     assert.ok(item.catalogDescription.trim() !== "", `${item.id}: incoming description must not be empty`);
@@ -311,7 +338,7 @@ test("source animations are integrated only while their assets exist", () => {
   }
 });
 
-test("legacy animation descriptions and action features remain intact", () => {
+test("legacy English descriptions and action features remain intact", () => {
   assert.equal(legacySemanticMetadata.length, 13);
   for (const expected of legacySemanticMetadata) {
     const item = getItem(expected.id);
@@ -320,7 +347,7 @@ test("legacy animation descriptions and action features remain intact", () => {
       continue;
     }
     assert.ok(item, `missing legacy animation: ${expected.id}`);
-    assert.deepEqual(item.description, expected.description, `${item.id}: bilingual description`);
+    assert.equal(item.description.en, expected.description.en, `${item.id}: English description`);
     assert.deepEqual(item.semanticFeatures, expected.semanticFeatures, `${item.id}: action, entities, and direction`);
   }
 });
@@ -409,13 +436,13 @@ test("open-door metadata excludes closing, pointing, and already-open intents", 
   assert.equal(isExcludedByDoNotMatch(door, "Open the door for the team."), false);
 });
 
-test("matcher input includes English and Hebrew catalog descriptions and tags", () => {
+test("matcher input retains English descriptions and English titles", () => {
   const cpr = getItem("cpr");
   const features = getCatalogFeatures(cpr);
 
   assert.match(features.description, /Two gloved hands/u);
   assert.match(features.description, /Chest compressions/u);
-  assert.match(features.description, /עיסויי חזה/u);
+  assert.doesNotMatch(features.description, /[\u0590-\u05FF]/u);
   assert.match(features.action, /Press straight down/u);
   assert.match(features.entities, /training mannequin/u);
   assert.match(features.direction, /move downward/u);
