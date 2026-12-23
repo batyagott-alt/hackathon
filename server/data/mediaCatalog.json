@@ -4,20 +4,19 @@
     {
       "id": "aed-locator",
       "description": {
-        "en": "Search the Israeli Defi registry for listed AED locations. Listings may be incomplete or out of date, and current AED availability is not verified."
+        "en": "Opens the Israeli Defi registry to search its listed AED locations. Listings may be incomplete or out of date, and current device availability is not verified. This is a location-search link, not an image or physical AED."
       },
       "semanticFeatures": {
-        "action": "Search listed AED locations in Israel or ask someone to bring an AED to a person in need.",
-        "entities": "An automated external defibrillator, also called an AED or defibrillator, and its location as emergency equipment."
+        "action": "Open the Defi registry to search for AED locations listed in Israel; select for a request to look up a listed AED location, not to bring or identify a physical device.",
+        "entities": "The Israeli Defi AED-location registry and its search page; a web service, not an AED device or the caller?s shared phone location."
       },
       "tags": {
         "en": [
-          "AED",
-          "automated external defibrillator",
-          "defibrillator",
-          "locator",
-          "find an AED",
-          "bring an AED"
+          "Israeli AED-location registry",
+          "search listed AED locations in Israel",
+          "Defi AED locator",
+          "AED location lookup",
+          "AED location directory"
         ]
       },
       "mediaType": "link",
@@ -29,145 +28,18 @@
       "linkDetails": {
         "kicker": "AED LOCATOR",
         "title": "Find an AED",
-        "description": "Search listed AED locations in Israel. Current AED availability is not verified.",
+        "description": "Search AED locations listed in the Israeli Defi registry. Listings may be incomplete or out of date; current AED availability is not verified.",
         "providerName": "Defi",
         "coverageLabel": "Israel only",
         "actionLabel": "Open AED locator"
-      }
-    },
-    {
-      "id": "demo-phone-link",
-      "description": {
-        "en": "A person holds a smartphone and opens a shared web link in the phone's browser to view the linked page. The main action is opening an internet link on a mobile device."
       },
-      "semanticFeatures": {
-        "action": "Open a web link in a mobile browser and view its page.",
-        "entities": "A smartphone, an internet link, and the linked web page."
-      },
-      "tags": {
-        "en": [
-          "smartphone",
-          "mobile device",
-          "web link",
-          "internet link",
-          "browser",
-          "open a link",
-          "web page"
-        ]
-      },
-      "mediaType": "animation",
-      "mediaPath": "/media/animations/demo-phone-link.svg",
-      "isDemo": true,
-      "approved": false,
-      "requiresDispatcherApproval": false,
-      "medicalReviewStatus": "not_medical_instruction"
-    },
-    {
-      "id": "demo-raise-hand",
-      "description": {
-        "en": "A person lifts one arm so that the hand is raised above shoulder level, making a clear upward hand signal. The visible action is raising a hand."
-      },
-      "semanticFeatures": {
-        "action": "Raise or lift one hand upward as a signal.",
-        "entities": "One hand and one arm raised above shoulder level.",
-        "direction": "The hand moves upward and ends above shoulder level."
-      },
-      "tags": {
-        "en": [
-          "raise a hand",
-          "lift one hand",
-          "raise an arm",
-          "hand signal",
-          "upward gesture",
-          "above shoulder"
-        ]
-      },
-      "mediaType": "animation",
-      "mediaPath": "/media/animations/demo-raise-hand.svg",
-      "isDemo": true,
-      "approved": false,
-      "requiresDispatcherApproval": false,
-      "medicalReviewStatus": "not_medical_instruction"
-    },
-    {
-      "id": "demo-point-to-door",
-      "description": {
-        "en": "A person extends an arm and points with a finger toward a specific door or doorway. The gesture identifies that entrance or exit as the target."
-      },
-      "semanticFeatures": {
-        "action": "Point with an extended arm and finger to identify a specific place.",
-        "entities": "A door, doorway, entrance, or exit.",
-        "direction": "The pointing gesture is directed toward the door or doorway."
-      },
-      "tags": {
-        "en": [
-          "point at a door",
-          "point toward a doorway",
-          "indicate an entrance",
-          "indicate an exit",
-          "finger pointing",
-          "target location"
-        ]
-      },
-      "mediaType": "animation",
-      "mediaPath": "/media/animations/demo-point-to-door.svg",
-      "isDemo": true,
-      "approved": false,
-      "requiresDispatcherApproval": false,
-      "medicalReviewStatus": "not_medical_instruction"
-    },
-    {
-      "id": "demo-sit-on-chair",
-      "description": {
-        "en": "A person lowers their body and sits down on a chair, ending in a seated posture. The main action is taking a seat, and the chair is the object being used."
-      },
-      "semanticFeatures": {
-        "action": "Sit down, take a seat, and end in a seated position.",
-        "entities": "A chair used as a seat and a seated person.",
-        "direction": "The person's body lowers toward the chair before remaining seated."
-      },
-      "tags": {
-        "en": [
-          "sit down",
-          "take a seat",
-          "be seated",
-          "seated posture",
-          "chair",
-          "lower the body"
-        ]
-      },
-      "mediaType": "animation",
-      "mediaPath": "/media/animations/demo-sit-on-chair.svg",
-      "isDemo": true,
-      "approved": false,
-      "requiresDispatcherApproval": false,
-      "medicalReviewStatus": "not_medical_instruction"
-    },
-    {
-      "id": "demo-arrow-right",
-      "description": {
-        "en": "A standalone arrow graphic appears on a plain background. Its arrowhead points to the right and the symbol indicates rightward direction."
-      },
-      "semanticFeatures": {
-        "action": "Show a directional arrow symbol.",
-        "entities": "A standalone arrow graphic on a plain background.",
-        "direction": "The arrowhead points right, indicating rightward direction."
-      },
-      "tags": {
-        "en": [
-          "arrow pointing right",
-          "rightward arrow",
-          "direction sign",
-          "move toward the right",
-          "right direction"
-        ]
-      },
-      "mediaType": "animation",
-      "mediaPath": "/media/animations/demo-arrow-right.svg",
-      "isDemo": true,
-      "approved": false,
-      "requiresDispatcherApproval": false,
-      "medicalReviewStatus": "not_medical_instruction"
+      "doNotMatch": [
+        "bring an AED",
+        "bring the AED",
+        "bring a defibrillator",
+        "show me the AED device",
+        "identify the physical AED"
+      ]
     },
     {
       "id": "cpr",
@@ -175,21 +47,15 @@
       "titleHe": "עיסויי חזה",
       "tags": {
         "en": [
-          "CPR",
-          "chest compressions",
-          "cardiopulmonary resuscitation",
-          "push on the chest",
-          "compressions",
-          "hands on the center of the chest",
-          "training mannequin"
+          "CPR practice mannequin",
+          "chest-compression motion",
+          "gloved hands on mannequin chest",
+          "CPR compression segment"
         ],
         "he": [
-          "עיסויי חזה",
-          "החייאה",
-          "לחיצות חזה",
-          "לחיצות על החזה",
-          "בובת אימון",
-          "מרכז החזה"
+          "???? ????? ???????",
+          "????? ?????? ???",
+          "????? ?????? ?? ??? ????"
         ]
       },
       "file": "animations/cpr.svg",
@@ -225,13 +91,15 @@
       "mediaPath": "/media/animations/cpr.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Chest compressions",
+      "catalogDescription": "Photorealistic-style view of a clothed CPR practice mannequin with two gloved hands at the chest. The repeating motion is localized to the hands and chest; the visual depicts only a compression segment, not a complete protocol or a clinical measurement.",
       "catalogTags": [
-        "Chest compressions",
-        "עיסויי חזה",
-        "chest compression",
-        "עיסוי חזה",
-        "עיסויי לב"
+        "CPR practice mannequin",
+        "chest-compression motion",
+        "gloved hands on mannequin chest",
+        "CPR compression segment",
+        "???? ????? ???????",
+        "????? ?????? ???",
+        "????? ?????? ?? ??? ????"
       ],
       "semanticFeatures": {
         "action": "Press straight down with both hands on the center of the chest and release, repeating in a steady rhythm.",
@@ -245,20 +113,14 @@
       "titleHe": "בדיקת נשימה",
       "tags": {
         "en": [
-          "check breathing",
-          "is he breathing",
-          "look listen feel",
-          "breathing check",
-          "chest rising",
-          "unconscious person"
+          "breathing-assessment pose",
+          "rescuer leaning toward face and chest",
+          "person lying on back during breathing check"
         ],
         "he": [
-          "בדיקת נשימה",
-          "האם הוא נושם",
-          "להקשיב לנשימה",
-          "לבדוק נשימה",
-          "החזה עולה",
-          "אדם מחוסר הכרה"
+          "????? ????? ?????",
+          "???? ???? ???? ????? ?????",
+          "??? ???? ???? ????? ?????"
         ]
       },
       "file": "animations/check-breathing.svg",
@@ -294,11 +156,14 @@
       "mediaPath": "/media/animations/check-breathing.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Check breathing",
+      "catalogDescription": "A rescuer kneels beside a person lying on their back and leans toward the face and chest in a breathing-assessment pose. The image shows the assessment posture, not a finding or outcome.",
       "catalogTags": [
-        "Check breathing",
-        "בדיקת נשימה",
-        "breathing assessment"
+        "breathing-assessment pose",
+        "rescuer leaning toward face and chest",
+        "person lying on back during breathing check",
+        "????? ????? ?????",
+        "???? ???? ???? ????? ?????",
+        "??? ???? ???? ????? ?????"
       ],
       "semanticFeatures": {
         "action": "Lean over a person lying on their back and look, listen and feel for breathing.",
@@ -312,21 +177,14 @@
       "titleHe": "בדיקת הכרה",
       "tags": {
         "en": [
-          "check responsiveness",
-          "check consciousness",
-          "are you okay",
-          "tap the shoulders",
-          "no response",
-          "unresponsive",
-          "shake gently"
+          "responsiveness-check action",
+          "tap shoulders while speaking",
+          "rescuer beside person on ground"
         ],
         "he": [
-          "בדיקת הכרה",
-          "האם הוא מגיב",
-          "אתה שומע אותי",
-          "לנער את הכתפיים",
-          "אין תגובה",
-          "מחוסר הכרה"
+          "????? ????????",
+          "????? ??????? ??? ??? ?????",
+          "???? ??? ??? ?? ?????"
         ]
       },
       "file": "animations/check-response.svg",
@@ -362,12 +220,14 @@
       "mediaPath": "/media/animations/check-response.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Check responsiveness",
+      "catalogDescription": "A kneeling rescuer places both hands on the shoulders of a person lying on the ground, taps or gently shakes them, and speaks. The visual depicts the responsiveness-check action, not the person?s response.",
       "catalogTags": [
-        "Check responsiveness",
-        "בדיקת הכרה",
-        "check responsiveness",
-        "בדיקת תגובה"
+        "responsiveness-check action",
+        "tap shoulders while speaking",
+        "rescuer beside person on ground",
+        "????? ????????",
+        "????? ??????? ??? ??? ?????",
+        "???? ??? ??? ?? ?????"
       ],
       "semanticFeatures": {
         "action": "Tap or gently shake the shoulders and speak to the person to check whether there is a response.",
@@ -381,19 +241,14 @@
       "titleHe": "תנוחת התאוששות",
       "tags": {
         "en": [
-          "recovery position",
-          "side lying position",
-          "roll onto the side",
-          "stable side position",
-          "bent knee",
-          "protect the airway"
+          "side-lying recovery-position visual",
+          "person turned from back onto side",
+          "bent upper leg and arm under head"
         ],
         "he": [
-          "תנוחת התאוששות",
-          "שכיבה על הצד",
-          "לגלגל על הצד",
-          "תנוחה יציבה על הצד",
-          "ברך כפופה"
+          "????? ????? ?? ???",
+          "???? ?????? ?? ??? ???",
+          "??? ?????? ????? ??? ???? ????"
         ]
       },
       "file": "animations/recovery-position.svg",
@@ -428,12 +283,14 @@
       "mediaPath": "/media/animations/recovery-position.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Recovery position",
+      "catalogDescription": "Shows a person turning from lying on their back to a side-lying posture, with the upper leg bent forward and one arm positioned under the head. This describes the depicted position only.",
       "catalogTags": [
-        "Recovery position",
-        "תנוחת התאוששות",
-        "side-lying recovery position",
-        "תנוחת התאוששות על הצד"
+        "side-lying recovery-position visual",
+        "person turned from back onto side",
+        "bent upper leg and arm under head",
+        "????? ????? ?? ???",
+        "???? ?????? ?? ??? ???",
+        "??? ?????? ????? ??? ???? ????"
       ],
       "semanticFeatures": {
         "action": "Roll a person onto their side and bend the upper leg and one arm so the body stays stable on its side.",
@@ -447,19 +304,16 @@
       "titleHe": "זיהוי דפיברילטור צהוב",
       "tags": {
         "en": [
-          "AED",
-          "defibrillator",
-          "yellow defibrillator",
-          "bring the AED",
-          "find an AED",
-          "automated external defibrillator"
+          "yellow portable AED device",
+          "Lifeline-style AED identification visual",
+          "physical defibrillator device",
+          "AED with carry handle and lid"
         ],
         "he": [
-          "דפיברילטור",
-          "דפיברילטור צהוב",
-          "הבאת דפיברילטור",
-          "למצוא דפיברילטור",
-          "מכשיר הלם"
+          "????? AED ???? ????",
+          "????? ????? ??????????",
+          "????? ?????????? ????",
+          "???? ????? ????? ?? AED"
         ]
       },
       "file": "animations/aed.svg",
@@ -495,13 +349,16 @@
       "mediaPath": "/media/animations/aed.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Identify or bring a Lifeline-style AED",
+      "catalogDescription": "A standalone yellow Lifeline-style portable AED illustration with a carry handle and lid, shown for physical-device identification. It is not a location directory, an AED locator, or operating instructions.",
       "catalogTags": [
-        "Identify or bring a Lifeline-style AED",
-        "זיהוי דפיברילטור צהוב",
-        "bring AED",
-        "identify AED",
-        "הבאת דפיברילטור"
+        "yellow portable AED device",
+        "Lifeline-style AED identification visual",
+        "physical defibrillator device",
+        "AED with carry handle and lid",
+        "????? AED ???? ????",
+        "????? ????? ??????????",
+        "????? ?????????? ????",
+        "???? ????? ????? ?? AED"
       ],
       "semanticFeatures": {
         "action": "Recognize a yellow AED defibrillator and bring the device to the scene.",
@@ -514,21 +371,14 @@
       "titleHe": "עצירת דימום",
       "tags": {
         "en": [
-          "bleeding",
-          "stop the bleeding",
-          "direct pressure",
-          "gauze pad",
-          "dressing",
-          "press on the wound",
-          "bandage"
+          "gauze pad pressed on limb wound",
+          "direct-pressure visual segment",
+          "hand applying gauze to bleeding wound"
         ],
         "he": [
-          "דימום",
-          "עצירת דימום",
-          "לחץ ישיר",
-          "תחבושת",
-          "גזה",
-          "ללחוץ על הפצע"
+          "?? ??? ?? ??? ????",
+          "????? ??? ????",
+          "?? ????? ??? ?? ??? ????"
         ]
       },
       "file": "animations/bleeding.svg",
@@ -563,12 +413,14 @@
       "mediaPath": "/media/animations/bleeding.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Bleeding control",
+      "catalogDescription": "A hand presses a folded gauze pad against a bleeding wound on a limb. The visual depicts a direct-pressure segment only, not a complete wound-care procedure.",
       "catalogTags": [
-        "Bleeding control",
-        "עצירת דימום",
-        "bleeding control illustration",
-        "המחשת עצירת דימום"
+        "gauze pad pressed on limb wound",
+        "direct-pressure visual segment",
+        "hand applying gauze to bleeding wound",
+        "?? ??? ?? ??? ????",
+        "????? ??? ????",
+        "?? ????? ??? ?? ??? ????"
       ],
       "semanticFeatures": {
         "action": "Stop the bleeding: press a gauze pad hard on the wound and keep direct pressure.",
@@ -577,70 +429,19 @@
       }
     },
     {
-      "id": "choking-back-blows",
-      "title": "Back blow movement (practice mannequin)",
-      "titleHe": "חנק – המחשת טפיחות גב",
-      "tags": [
-        "Back blow movement (practice mannequin)",
-        "חנק – המחשת טפיחות גב",
-        "back blows on manikin",
-        "טפיחות על הגב"
-      ],
-      "file": "animations/choking-back-blows.svg",
-      "suggestedClientPath": "/media/animations/choking-back-blows.svg",
-      "mediaType": "animation",
-      "requiresDispatcherApproval": true,
-      "medicalReviewStatus": "unreviewed_prototype",
-      "animationStyle": "two_keyframe_crossfade",
-      "animationLabelHe": "תנועה בין שני פריימים",
-      "recommendedPlayMode": "once",
-      "note": "Five visual cycles only. Not a standalone protocol.",
-      "demoOnly": true,
-      "requiresMedicalReview": true,
-      "automaticClinicalSelectionAllowed": false,
-      "adultOnly": true,
-      "doNotUseFor": [
-        "live emergencies",
-        "unsupervised training",
-        "automatic treatment selection"
-      ],
-      "visualCycles": 5,
-      "doNotMatch": [
-        "choking",
-        "חנק",
-        "coughing",
-        "שיעול"
-      ],
-      "category": "choking",
-      "sourcePack": "emergency-visuals-v4",
-      "path": "/media/animations/choking-back-blows.svg",
-      "description": "Back blow movement (practice mannequin)",
-      "descriptionHe": "חנק – המחשת טפיחות גב",
-      "clinicalDeploymentAllowed": false,
-      "reviewRequiredBeforeClinicalUse": true,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/choking-back-blows.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
       "id": "choking",
       "title": "Abdominal thrust motion (training mannequin)",
       "titleHe": "חנק – המחשת לחיצות בטן",
       "tags": {
         "en": [
-          "choking",
-          "abdominal thrusts",
-          "push on the abdomen",
-          "clasped hands",
-          "training mannequin"
+          "abdominal-thrust motion on training mannequin",
+          "clasped hands at upper abdomen",
+          "inward-and-upward thrust segment"
         ],
         "he": [
-          "חנק",
-          "דחיקות בטן",
-          "לחיצות בטן",
-          "היימליך",
-          "ידיים שלובות"
+          "????? ?????? ??? ?? ???? ?????",
+          "????? ?????? ???? ???????",
+          "????? ????? ????? ??????"
         ]
       },
       "file": "animations/choking.svg",
@@ -682,12 +483,14 @@
       "mediaPath": "/media/animations/choking.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Abdominal thrust motion (training mannequin)",
+      "catalogDescription": "A rescuer stands behind a training mannequin with clasped hands at the upper abdomen and a repeated inward-and-upward thrust motion. The visual is a single prototype segment, not a complete choking-response protocol.",
       "catalogTags": [
-        "Abdominal thrust motion (training mannequin)",
-        "חנק – המחשת לחיצות בטן",
-        "abdominal thrusts on manikin",
-        "לחיצות בטן על בובה"
+        "abdominal-thrust motion on training mannequin",
+        "clasped hands at upper abdomen",
+        "inward-and-upward thrust segment",
+        "????? ?????? ??? ?? ???? ?????",
+        "????? ?????? ???? ???????",
+        "????? ????? ????? ??????"
       ],
       "semanticFeatures": {
         "action": "Abdominal thrusts: stand behind the person and pull clasped hands inward and upward on the upper abdomen.",
@@ -701,21 +504,14 @@
       "titleHe": "קירור כווייה",
       "tags": {
         "en": [
-          "burn",
-          "cool the burn",
-          "running water",
-          "cool water",
-          "tap water",
-          "burned hand",
-          "scald"
+          "running water over burned hand and forearm",
+          "tap-water burn-cooling visual",
+          "burn-cooling scene"
         ],
         "he": [
-          "כוויה",
-          "כווייה",
-          "קירור כווייה",
-          "מים קרים",
-          "מים זורמים",
-          "כוויה ביד"
+          "??? ?????? ?? ?? ???? ?? ?????",
+          "????? ????? ????? ???? ????",
+          "???? ????? ?????"
         ]
       },
       "file": "animations/burn-cooling.svg",
@@ -750,12 +546,14 @@
       "mediaPath": "/media/animations/burn-cooling.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Burn cooling",
+      "catalogDescription": "Running water from a tap flows over a burned hand and forearm held beneath the stream. The image depicts this cooling scene only, not a complete burn-care procedure.",
       "catalogTags": [
-        "Burn cooling",
-        "קירור כווייה",
-        "burn cooling illustration",
-        "קירור כוויה"
+        "running water over burned hand and forearm",
+        "tap-water burn-cooling visual",
+        "burn-cooling scene",
+        "??? ?????? ?? ?? ???? ?? ?????",
+        "????? ????? ????? ???? ????",
+        "???? ????? ?????"
       ],
       "semanticFeatures": {
         "action": "Cool the burn: hold the burned skin under cool running water from the tap.",
@@ -769,17 +567,15 @@
       "titleHe": "פתיחת דלת לצוות חירום",
       "tags": {
         "en": [
-          "open the door",
+          "pull open the entrance door",
           "hold the door open",
-          "unlock the entrance",
-          "clear the doorway",
-          "let them in"
+          "let responders enter",
+          "keep the entry door open"
         ],
         "he": [
-          "פתיחת דלת",
-          "להחזיק את הדלת פתוחה",
-          "לפנות את הפתח",
-          "כניסה לבניין"
+          "????? ?? ??? ??????",
+          "?????? ?? ???? ?????",
+          "????? ????? ??????"
         ]
       },
       "file": "animations/open-door.svg",
@@ -809,71 +605,29 @@
       "mediaPath": "/media/animations/open-door.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Open the door",
+      "catalogDescription": "Shows a person pulling an initially closed door open and holding it so people can enter. Select only when the requested action is to open or hold open an entrance; it does not depict closing or locking a door, pointing at one, or describing a door that is already open.",
       "catalogTags": [
-        "Open the door",
-        "פתיחת דלת לצוות חירום"
+        "pull open the entrance door",
+        "hold the door open",
+        "let responders enter",
+        "keep the entry door open",
+        "????? ?? ??? ??????",
+        "?????? ?? ???? ?????",
+        "????? ????? ??????"
       ],
       "semanticFeatures": {
         "action": "Open the door and hold it open so responders can enter the building.",
         "entities": "A door held open by a person and an open doorway."
-      }
-    },
-    {
-      "id": "first-aid-kit",
-      "title": "Bring first aid kit",
-      "titleHe": "הבאת ערכת עזרה ראשונה",
-      "tags": {
-        "en": [
-          "first aid kit",
-          "bring the kit",
-          "medical supplies",
-          "first aid box",
-          "bandages"
-        ],
-        "he": [
-          "ערכת עזרה ראשונה",
-          "הבאת ערכה",
-          "ציוד רפואי",
-          "תחבושות"
-        ]
       },
-      "file": "animations/first-aid-kit.svg",
-      "suggestedClientPath": "/media/animations/first-aid-kit.svg",
-      "mediaType": "animation",
-      "requiresDispatcherApproval": true,
-      "medicalReviewStatus": "not_medical_instruction",
-      "animationStyle": "local_motion",
-      "animationLabelHe": "תנועה מקומית בלבד",
-      "recommendedPlayMode": "loop",
-      "note": "Logistics illustration.",
-      "demoOnly": true,
-      "requiresMedicalReview": false,
-      "automaticClinicalSelectionAllowed": false,
-      "category": "supplies-and-hygiene",
-      "sourcePack": "emergency-visuals-v4",
-      "path": "/media/animations/first-aid-kit.svg",
-      "description": {
-        "en": "A closed first aid kit box marked with a cross is picked up and carried to another place.",
-        "he": "קופסת ערכת עזרה ראשונה סגורה עם סימון צלב נישאת אל מקום אחר."
-      },
-      "descriptionHe": "הבאת ערכת עזרה ראשונה",
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": false,
-      "reviewRequiredBeforeClinicalUse": false,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/first-aid-kit.svg",
-      "isDemo": false,
-      "approved": false,
-      "catalogDescription": "Bring first aid kit",
-      "catalogTags": [
-        "Bring first aid kit",
-        "הבאת ערכת עזרה ראשונה"
-      ],
-      "semanticFeatures": {
-        "action": "Bring the first aid kit: pick up the kit and carry it to the person.",
-        "entities": "A first aid kit box with a cross symbol and a carrying hand."
-      }
+      "doNotMatch": [
+        "close the door",
+        "shut the door",
+        "point to the door",
+        "the door is already open",
+        "????? ?? ????",
+        "?????? ?? ????",
+        "???? ??? ?????"
+      ]
     },
     {
       "id": "move-to-safety",
@@ -881,18 +635,15 @@
       "titleHe": "מעבר למקום בטוח",
       "tags": {
         "en": [
-          "move to safety",
-          "get away",
-          "safe place",
-          "leave the danger",
-          "move away from the hazard",
-          "stand back"
+          "leave the hazardous area",
+          "move yourself to a clear area",
+          "step away from danger",
+          "get yourself away from the hazard"
         ],
         "he": [
-          "מעבר למקום בטוח",
-          "מקום בטוח",
-          "להתרחק",
-          "לצאת מהאזור המסוכן"
+          "???? ?????? ??????",
+          "?????? ??????",
+          "????? ???? ????"
         ]
       },
       "file": "animations/move-to-safety.svg",
@@ -922,10 +673,15 @@
       "mediaPath": "/media/animations/move-to-safety.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Move to safety",
+      "catalogDescription": "Shows one person moving away from a hazardous area into a clear open space and stopping there. Select for an instruction to move oneself away from danger; it does not show moving an injured person or clearing space around someone.",
       "catalogTags": [
-        "Move to safety",
-        "מעבר למקום בטוח"
+        "leave the hazardous area",
+        "move yourself to a clear area",
+        "step away from danger",
+        "get yourself away from the hazard",
+        "???? ?????? ??????",
+        "?????? ??????",
+        "????? ???? ????"
       ],
       "semanticFeatures": {
         "action": "Move away from the danger to a safe place and stay there.",
@@ -939,19 +695,15 @@
       "titleHe": "שיתוף מיקום",
       "tags": {
         "en": [
-          "share location",
-          "send my location",
-          "GPS location",
-          "map pin",
-          "current position",
-          "where I am"
+          "send my current phone location",
+          "share my position with the dispatcher",
+          "text my location",
+          "send the location shown on my map"
         ],
         "he": [
-          "שיתוף מיקום",
-          "לשלוח מיקום",
-          "מיקום נוכחי",
-          "מפה",
-          "סיכת מיקום"
+          "????? ?? ?????? ???",
+          "???? ????? ????? ?? ?????",
+          "????? ????? ???????"
         ]
       },
       "file": "animations/share-location.svg",
@@ -981,10 +733,15 @@
       "mediaPath": "/media/animations/share-location.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Share location",
+      "catalogDescription": "Shows a phone map with the user?s position marked and the position being shared. Select for sending or sharing the caller?s current phone location; this is not an AED-location search, a registry link, or a request to identify a physical device.",
       "catalogTags": [
-        "Share location",
-        "שיתוף מיקום"
+        "send my current phone location",
+        "share my position with the dispatcher",
+        "text my location",
+        "send the location shown on my map",
+        "????? ?? ?????? ???",
+        "???? ????? ????? ?? ?????",
+        "????? ????? ???????"
       ],
       "semanticFeatures": {
         "action": "Share the location: open the map on the phone and send the current position.",
@@ -997,19 +754,15 @@
       "titleHe": "המתנה להנחיה",
       "tags": {
         "en": [
-          "wait",
-          "wait for instructions",
-          "stay on the line",
-          "hold on",
-          "next instruction",
-          "dispatcher"
+          "wait for the next dispatcher instruction",
+          "stay in place and wait",
+          "remain on the call until instructed",
+          "pause for the dispatcher"
         ],
         "he": [
-          "המתנה",
-          "המתן להנחיה",
-          "להישאר על הקו",
-          "הנחיה הבאה",
-          "מוקדנית"
+          "?????? ?????? ???? ??????",
+          "?????? ????? ???????",
+          "?????? ?? ??? ?? ??????"
         ]
       },
       "file": "animations/wait-for-instruction.svg",
@@ -1039,499 +792,20 @@
       "mediaPath": "/media/animations/wait-for-instruction.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Wait for instructions",
+      "catalogDescription": "Shows a person remaining in place beside a phone while a waiting indicator appears. Select for pausing and awaiting the next dispatcher instruction; it does not depict answering a new call or starting a timer.",
       "catalogTags": [
-        "Wait for instructions",
-        "המתנה להנחיה"
+        "wait for the next dispatcher instruction",
+        "stay in place and wait",
+        "remain on the call until instructed",
+        "pause for the dispatcher",
+        "?????? ?????? ???? ??????",
+        "?????? ????? ???????",
+        "?????? ?? ??? ?? ??????"
       ],
       "semanticFeatures": {
         "action": "Wait for the next instruction: stay in place and hold on.",
         "entities": "A person standing still, a phone and a waiting indicator."
       }
-    },
-    {
-      "id": "encourage-cough",
-      "title": "Encourage coughing",
-      "titleHe": "עידוד לשיעול",
-      "file": "animations/encourage-cough.svg",
-      "suggestedClientPath": "/media/animations/encourage-cough.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": true,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "unreviewed_prototype",
-      "note": "Mild choking illustration only; not treatment for severe airway obstruction.",
-      "displayNoteHe": "שיעול קל בלבד",
-      "reference": "https://www.mdais.org/101/asphyxia",
-      "category": "choking",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/encourage-cough.svg",
-      "description": "Encourage coughing",
-      "descriptionHe": "עידוד לשיעול",
-      "tags": [
-        "Encourage coughing",
-        "עידוד לשיעול",
-        "coughing gesture",
-        "עידוד שיעול"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": true,
-      "reviewRequiredBeforeClinicalUse": true,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/encourage-cough.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "aed-pads",
-      "title": "AED pads on training manikin",
-      "titleHe": "המחשת מדבקות דפיברילטור",
-      "file": "animations/aed-pads.svg",
-      "suggestedClientPath": "/media/animations/aed-pads.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": true,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "unreviewed_prototype",
-      "note": "Training manikin only; electrode positions and device-specific instructions require separate verification.",
-      "displayNoteHe": "בובת אימון בלבד",
-      "reference": "https://www.redcross.org/take-a-class/aed/using-an-aed/aed-steps",
-      "category": "resuscitation",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/aed-pads.svg",
-      "description": "AED pads on training manikin",
-      "descriptionHe": "המחשת מדבקות דפיברילטור",
-      "tags": [
-        "AED pads on training manikin",
-        "המחשת מדבקות דפיברילטור",
-        "AED electrode pad placement simulation",
-        "המחשת הצמדת מדבקות"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": true,
-      "reviewRequiredBeforeClinicalUse": true,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/aed-pads.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "aed-clear",
-      "title": "Clear during AED analysis",
-      "titleHe": "התרחקות בזמן בדיקת הדפיברילטור",
-      "file": "animations/aed-clear.svg",
-      "suggestedClientPath": "/media/animations/aed-clear.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": true,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "unreviewed_prototype",
-      "note": "Shows the no-contact gesture; not an automatic instruction to interrupt CPR.",
-      "displayNoteHe": "ללא מגע בעת ניתוח קצב",
-      "reference": "https://www.redcross.org/take-a-class/aed/using-an-aed/aed-steps",
-      "category": "resuscitation",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/aed-clear.svg",
-      "description": "Clear during AED analysis",
-      "descriptionHe": "התרחקות בזמן בדיקת הדפיברילטור",
-      "tags": [
-        "Clear during AED analysis",
-        "התרחקות בזמן בדיקת הדפיברילטור",
-        "no-contact gesture during AED analysis",
-        "ללא מגע בזמן בדיקת דפיברילטור"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": true,
-      "reviewRequiredBeforeClinicalUse": true,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/aed-clear.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "monitor-after-fainting",
-      "title": "Monitor after fainting",
-      "titleHe": "השגחה לאחר עילפון",
-      "file": "animations/monitor-after-fainting.svg",
-      "suggestedClientPath": "/media/animations/monitor-after-fainting.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": true,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "unreviewed_prototype",
-      "note": "Observation illustration; should not be used to infer breathing or responsiveness.",
-      "displayNoteHe": "השגחה בלבד",
-      "reference": "https://www.mdais.org/101/syncope",
-      "category": "neurological",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/monitor-after-fainting.svg",
-      "description": "Monitor after fainting",
-      "descriptionHe": "השגחה לאחר עילפון",
-      "tags": [
-        "Monitor after fainting",
-        "השגחה לאחר עילפון",
-        "observation after fainting",
-        "השגחה אחרי עילפון"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": true,
-      "reviewRequiredBeforeClinicalUse": true,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/monitor-after-fainting.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "protect-head",
-      "title": "Protect head during seizure",
-      "titleHe": "הגנה על הראש בזמן פרכוס",
-      "file": "animations/protect-head.svg",
-      "suggestedClientPath": "/media/animations/protect-head.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": true,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "unreviewed_prototype",
-      "note": "Training manikin only; no restraint; no complete seizure protocol.",
-      "displayNoteHe": "המחשה על בובת אימון",
-      "reference": "https://www.redcross.org/take-a-class/resources/learn-first-aid/seizures",
-      "category": "neurological",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/protect-head.svg",
-      "description": "Protect head during seizure",
-      "descriptionHe": "הגנה על הראש בזמן פרכוס",
-      "tags": [
-        "Protect head during seizure",
-        "הגנה על הראש בזמן פרכוס"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": true,
-      "reviewRequiredBeforeClinicalUse": true,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/protect-head.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "move-to-shade",
-      "title": "Move to shade",
-      "titleHe": "מעבר למקום מוצל",
-      "file": "animations/move-to-shade.svg",
-      "suggestedClientPath": "/media/animations/move-to-shade.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": true,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "unreviewed_prototype",
-      "note": "Independent walking by alert adult in demo; heat stroke needs emergency care and cooling.",
-      "displayNoteHe": "מעבר עצמאי בצל",
-      "reference": "https://www.redcross.org/get-help/how-to-prepare-for-emergencies/types-of-emergencies/extreme-heat-safety.html",
-      "category": "temperature",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/move-to-shade.svg",
-      "description": "Move to shade",
-      "descriptionHe": "מעבר למקום מוצל",
-      "tags": [
-        "Move to shade",
-        "מעבר למקום מוצל"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": true,
-      "reviewRequiredBeforeClinicalUse": true,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/move-to-shade.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "support-arm",
-      "title": "Support arm",
-      "titleHe": "תמיכה ביד",
-      "file": "animations/support-arm.svg",
-      "suggestedClientPath": "/media/animations/support-arm.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": true,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "unreviewed_prototype",
-      "note": "Support illustration only; not a fracture reduction or splinting procedure.",
-      "displayNoteHe": "תמיכה בלבד, לא קיבוע מלא",
-      "reference": "https://www.redcross.org/take-a-class/resources/learn-first-aid/muscle-bone-joint-injury",
-      "category": "injury-care",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/support-arm.svg",
-      "description": "Support arm",
-      "descriptionHe": "תמיכה ביד",
-      "tags": [
-        "Support arm",
-        "תמיכה ביד"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": true,
-      "reviewRequiredBeforeClinicalUse": true,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/support-arm.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "cover-with-blanket",
-      "title": "Cover with blanket",
-      "titleHe": "כיסוי בשמיכה",
-      "file": "animations/cover-with-blanket.svg",
-      "suggestedClientPath": "/media/animations/cover-with-blanket.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": true,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "unreviewed_prototype",
-      "note": "Warmth illustration only; not applicable to overheating; requires review.",
-      "displayNoteHe": "שמירה על חום הגוף",
-      "reference": "https://www.mdais.org/101/first-aid",
-      "category": "temperature",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/cover-with-blanket.svg",
-      "description": "Cover with blanket",
-      "descriptionHe": "כיסוי בשמיכה",
-      "tags": [
-        "Cover with blanket",
-        "כיסוי בשמיכה"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": true,
-      "reviewRequiredBeforeClinicalUse": true,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/cover-with-blanket.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "rinse-minor-wound",
-      "title": "Rinse a minor wound",
-      "titleHe": "שטיפת פצע קל",
-      "file": "animations/rinse-minor-wound.svg",
-      "suggestedClientPath": "/media/animations/rinse-minor-wound.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": true,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "unreviewed_prototype",
-      "note": "Simulated with intact skin; small wound only after bleeding has stopped.",
-      "displayNoteHe": "המחשה ללא פציעה",
-      "reference": "https://www.nhs.uk/conditions/cuts-and-grazes/",
-      "category": "wound-care",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/rinse-minor-wound.svg",
-      "description": "Rinse a minor wound",
-      "descriptionHe": "שטיפת פצע קל",
-      "tags": [
-        "Rinse a minor wound",
-        "שטיפת פצע קל"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": true,
-      "reviewRequiredBeforeClinicalUse": true,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/rinse-minor-wound.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "reassure-person",
-      "title": "Reassure person",
-      "titleHe": "הרגעת נפגע",
-      "file": "animations/reassure-person.svg",
-      "suggestedClientPath": "/media/animations/reassure-person.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": false,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "not_medical_instruction",
-      "note": "Calm communication only; not diagnosis or treatment.",
-      "displayNoteHe": "הקשבה ושיחה רגועה",
-      "reference": "",
-      "category": "communication",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/reassure-person.svg",
-      "description": "Reassure person",
-      "descriptionHe": "הרגעת נפגע",
-      "tags": [
-        "Reassure person",
-        "הרגעת נפגע"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": false,
-      "reviewRequiredBeforeClinicalUse": false,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/reassure-person.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "speakerphone",
-      "title": "Turn on speakerphone",
-      "titleHe": "העברה לרמקול",
-      "file": "animations/speakerphone.svg",
-      "suggestedClientPath": "/media/animations/speakerphone.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": false,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "not_medical_instruction",
-      "note": "Generic phone UI illustration; device-specific controls may differ.",
-      "displayNoteHe": "הפעלת רמקול",
-      "reference": "",
-      "category": "communication",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/speakerphone.svg",
-      "description": "Turn on speakerphone",
-      "descriptionHe": "העברה לרמקול",
-      "tags": [
-        "Turn on speakerphone",
-        "העברה לרמקול"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": false,
-      "reviewRequiredBeforeClinicalUse": false,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/speakerphone.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "call-bystander",
-      "title": "Call for help nearby",
-      "titleHe": "בקשת עזרה מאדם בסביבה",
-      "file": "animations/call-bystander.svg",
-      "suggestedClientPath": "/media/animations/call-bystander.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": false,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "not_medical_instruction",
-      "note": "Safe-scene gesture only.",
-      "displayNoteHe": "בקשת עזרה",
-      "reference": "",
-      "category": "communication",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/call-bystander.svg",
-      "description": "Call for help nearby",
-      "descriptionHe": "בקשת עזרה מאדם בסביבה",
-      "tags": [
-        "Call for help nearby",
-        "בקשת עזרה מאדם בסביבה"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": false,
-      "reviewRequiredBeforeClinicalUse": false,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/call-bystander.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "turn-on-lights",
-      "title": "Turn on lights",
-      "titleHe": "הדלקת תאורה",
-      "file": "animations/turn-on-lights.svg",
-      "suggestedClientPath": "/media/animations/turn-on-lights.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": false,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "not_medical_instruction",
-      "note": "Safe-scene logistics only.",
-      "displayNoteHe": "הדלקת אור",
-      "reference": "",
-      "category": "scene-safety",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/turn-on-lights.svg",
-      "description": "Turn on lights",
-      "descriptionHe": "הדלקת תאורה",
-      "tags": [
-        "Turn on lights",
-        "הדלקת תאורה"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": false,
-      "reviewRequiredBeforeClinicalUse": false,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/turn-on-lights.svg",
-      "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "clear-path",
-      "title": "Clear a safe path",
-      "titleHe": "פינוי מעבר",
-      "file": "animations/clear-path.svg",
-      "suggestedClientPath": "/media/animations/clear-path.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": false,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "not_medical_instruction",
-      "note": "Light harmless object only; do not approach hazardous objects or enter danger.",
-      "displayNoteHe": "פינוי חפץ קל בלבד",
-      "reference": "",
-      "category": "scene-safety",
-      "sourcePack": "liveaid-animations-extra",
-      "path": "/media/animations/clear-path.svg",
-      "description": "Clear a safe path",
-      "descriptionHe": "פינוי מעבר",
-      "tags": [
-        "Clear a safe path",
-        "פינוי מעבר"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": false,
-      "reviewRequiredBeforeClinicalUse": false,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/clear-path.svg",
-      "isDemo": false,
-      "approved": false
     },
     {
       "id": "nosebleed",
@@ -1555,10 +829,12 @@
       "description": "Nosebleed pose",
       "descriptionHe": "דימום מהאף",
       "tags": [
-        "Nosebleed pose",
-        "דימום מהאף",
-        "nosebleed pose demonstration",
-        "המחשת תנוחה בדימום מהאף"
+        "nosebleed prototype pose",
+        "draft nosebleed visual",
+        "nosebleed-related illustration pending review",
+        "????? ??????? ?????? ?????? ????",
+        "????? ????? ???? ??????",
+        "???? ????? ???? ?????? ??????"
       ],
       "clinicalDeploymentAllowed": false,
       "adultOnly": true,
@@ -1566,7 +842,16 @@
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/nosebleed.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "Draft nosebleed-related pose. The asset itself states that exact hand placement, posture, duration, and indications need professional verification before instructional use.",
+      "catalogTags": [
+        "nosebleed prototype pose",
+        "draft nosebleed visual",
+        "nosebleed-related illustration pending review",
+        "????? ??????? ?????? ?????? ????",
+        "????? ????? ???? ??????",
+        "???? ????? ???? ?????? ??????"
+      ]
     },
     {
       "id": "wrapped-cold-pack",
@@ -1590,8 +875,12 @@
       "description": "Apply wrapped cold pack",
       "descriptionHe": "הנחת קומפרס קר עטוף",
       "tags": [
-        "Apply wrapped cold pack",
-        "הנחת קומפרס קר עטוף"
+        "wrapped cold-pack visual",
+        "cold pack over intact skin",
+        "wrapped pack prototype",
+        "????? ???? ??? ?????",
+        "???? ??? ?? ??? ???",
+        "??????? ????? ??? ?????"
       ],
       "clinicalDeploymentAllowed": false,
       "adultOnly": true,
@@ -1599,7 +888,16 @@
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/wrapped-cold-pack.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "Shows a cold pack wrapped before contact with intact skin. The asset explicitly does not depict fracture management and implies no application duration.",
+      "catalogTags": [
+        "wrapped cold-pack visual",
+        "cold pack over intact skin",
+        "wrapped pack prototype",
+        "????? ???? ??? ?????",
+        "???? ??? ?? ??? ???",
+        "??????? ????? ??? ?????"
+      ]
     },
     {
       "id": "put-on-gloves",
@@ -1623,8 +921,11 @@
       "description": "Put on examination gloves",
       "descriptionHe": "לבישת כפפות",
       "tags": [
-        "Put on examination gloves",
-        "לבישת כפפות"
+        "put on examination gloves",
+        "wear disposable gloves",
+        "glove up",
+        "????? ?????",
+        "????? ?????"
       ],
       "clinicalDeploymentAllowed": false,
       "adultOnly": false,
@@ -1632,7 +933,19 @@
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/put-on-gloves.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "Shows the action of putting on examination gloves. Select only for a request to wear gloves; it does not show providing gloves, treating a person, or a complete protective-equipment procedure. Prototype illustration only; do not delay assistance to view it.",
+      "catalogTags": [
+        "put on examination gloves",
+        "wear disposable gloves",
+        "glove up",
+        "????? ?????",
+        "????? ?????"
+      ],
+      "semanticFeatures": {
+        "action": "Put on examination gloves.",
+        "entities": "A person?s hands and examination gloves."
+      }
     },
     {
       "id": "apply-minor-dressing",
@@ -1656,8 +969,12 @@
       "description": "Apply small dressing",
       "descriptionHe": "כיסוי שפשוף קל בפלסטר",
       "tags": [
-        "Apply small dressing",
-        "כיסוי שפשוף קל בפלסטר"
+        "small dressing on intact skin",
+        "minor-wound dressing simulation",
+        "no active bleeding shown",
+        "????? ???? ?? ??? ???",
+        "????? ????? ???? ??",
+        "??? ????? ????"
       ],
       "clinicalDeploymentAllowed": false,
       "adultOnly": true,
@@ -1665,40 +982,16 @@
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/apply-minor-dressing.svg",
       "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "start-timer",
-      "title": "Start timer",
-      "titleHe": "הפעלת טיימר",
-      "file": "animations/start-timer.svg",
-      "suggestedClientPath": "/media/animations/start-timer.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": false,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "not_medical_instruction",
-      "note": "Generic phone interface; no medical timing recommendation.",
-      "reference": "",
-      "category": "communication",
-      "sourcePack": "liveaid-animations-pack-3",
-      "path": "/media/animations/start-timer.svg",
-      "description": "Start timer",
-      "descriptionHe": "הפעלת טיימר",
-      "tags": [
-        "Start timer",
-        "הפעלת טיימר"
-      ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": false,
-      "reviewRequiredBeforeClinicalUse": false,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/start-timer.svg",
-      "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "A small dressing is placed on intact skin in a simulated minor-wound scene with no active bleeding. The documented scope is after bleeding has stopped and the wound is cleaned; the visual is not clinically validated.",
+      "catalogTags": [
+        "small dressing on intact skin",
+        "minor-wound dressing simulation",
+        "no active bleeding shown",
+        "????? ???? ?? ??? ???",
+        "????? ????? ???? ??",
+        "??? ????? ????"
+      ]
     },
     {
       "id": "guide-ambulance",
@@ -1722,8 +1015,11 @@
       "description": "Signal approaching ambulance",
       "descriptionHe": "הכוונת אמבולנס מהצד הבטוח",
       "tags": [
-        "Signal approaching ambulance",
-        "הכוונת אמבולנס מהצד הבטוח"
+        "signal an approaching ambulance from the sidewalk",
+        "guide the arriving ambulance",
+        "wave responders toward the location",
+        "????? ??????? ????? ???????",
+        "???? ????? ???? ?????"
       ],
       "clinicalDeploymentAllowed": false,
       "adultOnly": false,
@@ -1731,7 +1027,19 @@
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/guide-ambulance.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "Shows a person signaling to an approaching ambulance from a safe sidewalk. Select for guiding an ambulance that is already approaching; it does not depict calling emergency services, directing traffic, or entering the roadway. Prototype illustration only.",
+      "catalogTags": [
+        "signal an approaching ambulance from the sidewalk",
+        "guide the arriving ambulance",
+        "wave responders toward the location",
+        "????? ??????? ????? ???????",
+        "???? ????? ???? ?????"
+      ],
+      "semanticFeatures": {
+        "action": "Signal to an approaching ambulance from a safe sidewalk.",
+        "entities": "A person on a sidewalk and an approaching ambulance."
+      }
     },
     {
       "id": "prepare-medical-info",
@@ -1755,8 +1063,11 @@
       "description": "Show medical information card",
       "descriptionHe": "הצגת מידע רפואי לצוות",
       "tags": [
-        "Show medical information card",
-        "הצגת מידע רפואי לצוות"
+        "show a medical information card to responders",
+        "prepare the medical details card",
+        "present the information card",
+        "????? ????? ????? ???? ?????",
+        "????? ????? ???? ?????"
       ],
       "clinicalDeploymentAllowed": false,
       "adultOnly": false,
@@ -1764,7 +1075,19 @@
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/prepare-medical-info.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "Shows a generic medical-information card with fictitious details being presented to responders. Select for preparing or showing a medical-information card; the pictured card contains no real private information and is not a request to share the caller?s location.",
+      "catalogTags": [
+        "show a medical information card to responders",
+        "prepare the medical details card",
+        "present the information card",
+        "????? ????? ????? ???? ?????",
+        "????? ????? ???? ?????"
+      ],
+      "semanticFeatures": {
+        "action": "Prepare or show the generic medical-information card to responders.",
+        "entities": "A generic card with fictitious medical information and responders."
+      }
     },
     {
       "id": "make-space",
@@ -1788,8 +1111,11 @@
       "description": "Make room for responders",
       "descriptionHe": "בקשת מרחב מהסובבים",
       "tags": [
-        "Make room for responders",
-        "בקשת מרחב מהסובבים"
+        "ask bystanders to make room",
+        "clear space for responders",
+        "make room around the scene",
+        "???? ???????? ????? ????",
+        "????? ???? ?????"
       ],
       "clinicalDeploymentAllowed": false,
       "adultOnly": false,
@@ -1797,40 +1123,19 @@
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/make-space.svg",
       "isDemo": false,
-      "approved": false
-    },
-    {
-      "id": "bring-clean-towel",
-      "title": "Bring a clean towel",
-      "titleHe": "הבאת מגבת נקייה",
-      "file": "animations/bring-clean-towel.svg",
-      "suggestedClientPath": "/media/animations/bring-clean-towel.svg",
-      "mediaType": "animation",
-      "animationStyle": "two_keyframe_crossfade",
-      "recommendedPlayMode": "once",
-      "demoOnly": true,
-      "requiresMedicalReview": false,
-      "requiresDispatcherApproval": true,
-      "automaticClinicalSelectionAllowed": false,
-      "medicalReviewStatus": "not_medical_instruction",
-      "note": "Supplies recognition only; no treatment instruction.",
-      "reference": "",
-      "category": "supplies-and-hygiene",
-      "sourcePack": "liveaid-animations-pack-3",
-      "path": "/media/animations/bring-clean-towel.svg",
-      "description": "Bring a clean towel",
-      "descriptionHe": "הבאת מגבת נקייה",
-      "tags": [
-        "Bring a clean towel",
-        "הבאת מגבת נקייה"
+      "approved": false,
+      "catalogDescription": "Shows a non-contact gesture asking nearby people to make room for responders. Select for clearing space around the scene by asking bystanders to move; it does not show moving the injured person or forcefully pushing anyone. Prototype illustration only.",
+      "catalogTags": [
+        "ask bystanders to make room",
+        "clear space for responders",
+        "make room around the scene",
+        "???? ???????? ????? ????",
+        "????? ???? ?????"
       ],
-      "clinicalDeploymentAllowed": false,
-      "adultOnly": false,
-      "reviewRequiredBeforeClinicalUse": false,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/bring-clean-towel.svg",
-      "isDemo": false,
-      "approved": false
+      "semanticFeatures": {
+        "action": "Ask nearby people to make room for responders without physical contact.",
+        "entities": "A person signaling to nearby bystanders to clear space."
+      }
     },
     {
       "id": "wash-hands",
@@ -1854,8 +1159,11 @@
       "description": "Wash hands",
       "descriptionHe": "שטיפת ידיים",
       "tags": [
-        "Wash hands",
-        "שטיפת ידיים"
+        "wash your hands",
+        "handwashing",
+        "clean hands",
+        "????? ?????",
+        "????? ?????"
       ],
       "clinicalDeploymentAllowed": false,
       "adultOnly": false,
@@ -1863,7 +1171,19 @@
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/wash-hands.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "Shows handwashing as a hygiene action. Select for a request to wash hands; this image is not a complete handwashing procedure or timing guide. Synthetic prototype illustration.",
+      "catalogTags": [
+        "wash your hands",
+        "handwashing",
+        "clean hands",
+        "????? ?????",
+        "????? ?????"
+      ],
+      "semanticFeatures": {
+        "action": "Wash hands for hygiene.",
+        "entities": "Hands and a handwashing scene."
+      }
     },
     {
       "id": "stroke-smile",
@@ -1890,17 +1210,28 @@
       "description": "Stroke recognition: smile",
       "descriptionHe": "חשד לשבץ – בקשת חיוך",
       "tags": [
-        "Stroke recognition: smile",
-        "חשד לשבץ – בקשת חיוך",
-        "smile request",
-        "בקשה לחייך"
+        "neutral face changing to smile",
+        "stroke-awareness facial-expression visual",
+        "smile demonstration prototype",
+        "???? ????? ???? ??????? ?????",
+        "????? ???? ???? ??????? ????",
+        "??????? ?????? ????"
       ],
       "clinicalDeploymentAllowed": false,
       "reviewRequiredBeforeClinicalUse": true,
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/stroke-smile.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "The face transitions from a neutral expression to a smile in a stroke-awareness prototype. The asset cautions that a normal-looking smile does not rule out stroke; the animation is not diagnostic.",
+      "catalogTags": [
+        "neutral face changing to smile",
+        "stroke-awareness facial-expression visual",
+        "smile demonstration prototype",
+        "???? ????? ???? ??????? ?????",
+        "????? ???? ???? ??????? ????",
+        "??????? ?????? ????"
+      ]
     },
     {
       "id": "stroke-raise-arms",
@@ -1927,17 +1258,28 @@
       "description": "Stroke recognition: raise arms",
       "descriptionHe": "חשד לשבץ – הרמת שתי ידיים",
       "tags": [
-        "Stroke recognition: raise arms",
-        "חשד לשבץ – הרמת שתי ידיים",
-        "raise both arms",
-        "הרמת שתי הידיים"
+        "person raising both arms",
+        "stroke-awareness arm-raise prompt",
+        "arm-raise demonstration prototype",
+        "??? ???? ?? ??? ??????",
+        "????? ???? ????? ??????? ????",
+        "??????? ????? ???? ?????"
       ],
       "clinicalDeploymentAllowed": false,
       "reviewRequiredBeforeClinicalUse": true,
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/stroke-raise-arms.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "A person is shown raising both arms as a stroke-awareness prompt. The asset cautions that this animation cannot diagnose or rule out stroke and must not delay emergency response.",
+      "catalogTags": [
+        "person raising both arms",
+        "stroke-awareness arm-raise prompt",
+        "arm-raise demonstration prototype",
+        "??? ???? ?? ??? ??????",
+        "????? ???? ????? ??????? ????",
+        "??????? ????? ???? ?????"
+      ]
     },
     {
       "id": "airway-head-tilt",
@@ -1964,17 +1306,28 @@
       "description": "Head tilt / chin lift (manikin)",
       "descriptionHe": "פתיחת נתיב אוויר – בובת אימון",
       "tags": [
-        "Head tilt / chin lift (manikin)",
-        "פתיחת נתיב אוויר – בובת אימון",
-        "head tilt chin lift manikin",
-        "הטיית ראש והרמת סנטר על בובה"
+        "adult mannequin head-tilt/chin-lift visual",
+        "airway-positioning prototype pose",
+        "training mannequin head-position illustration",
+        "????? ????? ??? ????? ???? ?? ???? ?????",
+        "????? ??????? ?????? ???? ?????",
+        "???? ????? ??? ?? ???? ?????"
       ],
       "clinicalDeploymentAllowed": false,
       "reviewRequiredBeforeClinicalUse": true,
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/airway-head-tilt.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "An adult training mannequin is shown in a head-tilt/chin-lift prototype pose. The asset flags hand placement, angle, and head movement for professional verification and cautions that adaptation for suspected trauma is not depicted.",
+      "catalogTags": [
+        "adult mannequin head-tilt/chin-lift visual",
+        "airway-positioning prototype pose",
+        "training mannequin head-position illustration",
+        "????? ????? ??? ????? ???? ?? ???? ?????",
+        "????? ??????? ?????? ???? ?????",
+        "???? ????? ??? ?? ???? ?????"
+      ]
     },
     {
       "id": "burn-cover",
@@ -2001,17 +1354,28 @@
       "description": "Cover cooled thermal burn",
       "descriptionHe": "כיסוי כווייה לאחר קירור",
       "tags": [
-        "Cover cooled thermal burn",
-        "כיסוי כווייה לאחר קירור",
-        "loose burn cover demonstration",
-        "כיסוי כוויה לאחר קירור"
+        "cover over cooled thermal burn",
+        "covering on intact skin",
+        "thermal-burn covering visual",
+        "????? ????? ????? ???? ?????",
+        "????? ?? ??? ???",
+        "????? ????? ?????"
       ],
       "clinicalDeploymentAllowed": false,
       "reviewRequiredBeforeClinicalUse": true,
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/burn-cover.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "Shows a covering placed over a cooled thermal burn on intact skin. The asset states that it does not depict severity assessment, cooling, chemical-burn care, or pressure.",
+      "catalogTags": [
+        "cover over cooled thermal burn",
+        "covering on intact skin",
+        "thermal-burn covering visual",
+        "????? ????? ????? ???? ?????",
+        "????? ?? ??? ???",
+        "????? ????? ?????"
+      ]
     },
     {
       "id": "faintness-leg-support",
@@ -2038,15 +1402,28 @@
       "description": "Faintness: leg support",
       "descriptionHe": "תחושת עילפון – תמיכה ברגליים",
       "tags": [
-        "Faintness: leg support",
-        "תחושת עילפון – תמיכה ברגליים"
+        "faintness leg-support prototype",
+        "leg support visual for faintness",
+        "alert-adult leg-support illustration",
+        "??????? ?????? ?????? ????? ?????",
+        "????? ????? ??????",
+        "???? ????? ?????? ?????? ????"
       ],
       "clinicalDeploymentAllowed": false,
       "reviewRequiredBeforeClinicalUse": true,
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/faintness-leg-support.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "A leg-support visual associated with faintness. Its documented scope is an alert adult without suspected injury; suitability needs individual verification, and the asset notes that loss of consciousness or abnormal breathing requires a different response.",
+      "catalogTags": [
+        "faintness leg-support prototype",
+        "leg support visual for faintness",
+        "alert-adult leg-support illustration",
+        "??????? ?????? ?????? ????? ?????",
+        "????? ????? ??????",
+        "???? ????? ?????? ?????? ????"
+      ]
     },
     {
       "id": "heat-cool-cloth",
@@ -2073,17 +1450,28 @@
       "description": "Heat exhaustion: cool wet cloth",
       "descriptionHe": "תשישות חום – מגבת קרירה ולחה",
       "tags": [
-        "Heat exhaustion: cool wet cloth",
-        "תשישות חום – מגבת קרירה ולחה",
-        "cool cloth demonstration",
-        "מטלית קרירה"
+        "wet-cloth cooling visual",
+        "cool wet cloth for heat exhaustion",
+        "heat-related cooling prototype",
+        "????? ?? ???? ??????",
+        "?? ???? ?????? ??????? ???",
+        "??????? ?????? ????? ????"
       ],
       "clinicalDeploymentAllowed": false,
       "reviewRequiredBeforeClinicalUse": true,
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/heat-cool-cloth.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "Shows a wet cloth used as a cooling visual for heat exhaustion. The asset states that it is not a complete heat-stroke protocol, severity cannot be inferred from the image, and suspected heat stroke requires emergency response.",
+      "catalogTags": [
+        "wet-cloth cooling visual",
+        "cool wet cloth for heat exhaustion",
+        "heat-related cooling prototype",
+        "????? ?? ???? ??????",
+        "?? ???? ?????? ??????? ???",
+        "??????? ?????? ????? ????"
+      ]
     },
     {
       "id": "spine-stay-still",
@@ -2110,17 +1498,28 @@
       "description": "Suspected spine injury: stay still",
       "descriptionHe": "חשד לפגיעת עמוד שדרה – הימנעות מתנועה",
       "tags": [
-        "Suspected spine injury: stay still",
-        "חשד לפגיעת עמוד שדרה – הימנעות מתנועה",
-        "stay still gesture",
-        "בקשה להישאר ללא תנועה"
+        "remain-still communication visual",
+        "suspected spine-injury stay-still prototype",
+        "no-repositioning visual",
+        "????? ???? ?????? ??? ?????",
+        "??????? ???? ?????? ???? ????",
+        "??? ????? ???? ?????"
       ],
       "clinicalDeploymentAllowed": false,
       "reviewRequiredBeforeClinicalUse": true,
       "mimeType": "image/svg+xml",
       "mediaPath": "/media/animations/spine-stay-still.svg",
       "isDemo": false,
-      "approved": false
+      "approved": false,
+      "catalogDescription": "A communication visual asking a person to remain still when the scene is safe; it depicts no repositioning. The asset cautions against using it when life-saving actions are needed or the scene is unsafe.",
+      "catalogTags": [
+        "remain-still communication visual",
+        "suspected spine-injury stay-still prototype",
+        "no-repositioning visual",
+        "????? ???? ?????? ??? ?????",
+        "??????? ???? ?????? ???? ????",
+        "??? ????? ???? ?????"
+      ]
     }
   ]
 }

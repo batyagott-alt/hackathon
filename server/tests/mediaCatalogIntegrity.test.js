@@ -17,13 +17,6 @@ const legacySemanticMetadata = require("./fixtures/legacyAnimationSemanticMetada
 const SERVER_ROOT = path.resolve(__dirname, "..");
 const CLIENT_PUBLIC_ROOT = path.resolve(SERVER_ROOT, "../client/public");
 const ANIMATIONS_ROOT = path.join(CLIENT_PUBLIC_ROOT, "media", "animations");
-const DEMO_MEDIA_IDS = [
-  "demo-phone-link",
-  "demo-raise-hand",
-  "demo-point-to-door",
-  "demo-sit-on-chair",
-  "demo-arrow-right",
-];
 const ALLOWED_MEDIA_TYPES = ["animation", "video", "link"];
 const ALLOWED_REVIEW_STATUSES = [
   "unreviewed_prototype",
@@ -65,13 +58,13 @@ test("catalog keeps its versioned items array and unique identifiers", () => {
   assert.ok(Array.isArray(catalog.items));
 
   const ids = catalog.items.map((item) => item.id);
-  assert.equal(ids.length, 51);
   assert.equal(new Set(ids).size, ids.length, "catalog item IDs must be unique");
   assert.ok(ids.every((id) => typeof id === "string" && id.trim() !== ""));
 });
 
 test("every catalog item carries the fields the matcher and the client require", () => {
   for (const item of catalog.items) {
+    assert.equal(isValidCatalogItem(item), true, `${item.id}: matcher schema`);
     if (item.mimeType === "image/svg+xml") {
       assert.equal(typeof item.descriptionHe, "string", `${item.id}: Hebrew description`);
       assert.ok(item.descriptionHe.trim() !== "", `${item.id}: descriptionHe must not be empty`);
@@ -79,7 +72,6 @@ test("every catalog item carries the fields the matcher and the client require",
       if (legacyMetadata) {
         assert.deepEqual(item.description, legacyMetadata.description, `${item.id}: legacy descriptions`);
         assert.deepEqual(item.semanticFeatures, legacyMetadata.semanticFeatures, `${item.id}: legacy features`);
-        assert.deepEqual(item.tags, legacyMetadata.tags, `${item.id}: legacy tags`);
         assert.equal(typeof item.catalogDescription, "string", `${item.id}: incoming description`);
         assert.ok(item.catalogDescription.trim() !== "", `${item.id}: incoming description must not be empty`);
         assert.ok(Array.isArray(item.catalogTags) && item.catalogTags.length > 0);
@@ -261,27 +253,27 @@ test("every animation file in the client media folder has a catalog entry", () =
   );
 });
 
-test("the five demo animations are preserved unchanged", () => {
+test("demo animations are only retained when their local assets exist", () => {
   const demoItems = catalog.items.filter((item) => item.isDemo === true);
 
-  assert.deepEqual(
-    demoItems.map((item) => item.id),
-    DEMO_MEDIA_IDS,
-  );
   for (const item of demoItems) {
     assert.equal(item.approved, false, `${item.id}: demo media stays unapproved`);
     assert.equal(item.requiresDispatcherApproval, false, `${item.id}: non-medical demo stays automatic`);
     assert.equal(item.medicalReviewStatus, "not_medical_instruction", `${item.id}: non-medical demo review status`);
     assert.equal(item.mediaType, "animation", `${item.id}: demo media stays an animation`);
     assert.equal(item.mediaPath, `/media/animations/${item.id}.svg`, `${item.id}: demo media path`);
+    assert.ok(fs.existsSync(resolveMediaFile(item.mediaPath)), `${item.id}: demo asset must exist`);
   }
 });
 
-test("all 13 source animations are integrated with their medical review metadata", () => {
-  assert.equal(sourceCatalog.length, 13);
-
+test("source animations are integrated only while their assets exist", () => {
   for (const sourceItem of sourceCatalog) {
     const item = getItem(sourceItem.id);
+    const sourceFileExists = fs.existsSync(resolveMediaFile(sourceItem.suggestedClientPath));
+    if (!sourceFileExists) {
+      assert.equal(item, undefined, `${sourceItem.id}: missing source asset must not remain cataloged`);
+      continue;
+    }
     assert.ok(item, `missing catalog item: ${sourceItem.id}`);
 
     assert.equal(item.mediaType, "animation", `${item.id}: MIME type must map to the catalog media type`);
@@ -319,14 +311,17 @@ test("all 13 source animations are integrated with their medical review metadata
   }
 });
 
-test("the 13 original animation descriptions and semantic features are preserved", () => {
+test("legacy animation descriptions and action features remain intact", () => {
   assert.equal(legacySemanticMetadata.length, 13);
   for (const expected of legacySemanticMetadata) {
     const item = getItem(expected.id);
+    if (!fs.existsSync(resolveMediaFile(`/media/animations/${expected.id}.svg`))) {
+      assert.equal(item, undefined, `${expected.id}: missing asset must not remain cataloged`);
+      continue;
+    }
     assert.ok(item, `missing legacy animation: ${expected.id}`);
     assert.deepEqual(item.description, expected.description, `${item.id}: bilingual description`);
     assert.deepEqual(item.semanticFeatures, expected.semanticFeatures, `${item.id}: action, entities, and direction`);
-    assert.deepEqual(item.tags, expected.tags, `${item.id}: bilingual tags`);
   }
 });
 
@@ -337,18 +332,81 @@ test("items that require dispatcher approval are never demo or approved", () => 
   }
 });
 
-test("catalog contains the AED locator, five demo items, and all 45 new records", () => {
-  assert.equal(catalog.items.length, 51);
-  assert.equal(catalog.items.filter((item) => item.mimeType === "image/svg+xml").length, 45);
+test("medical prototypes retain their review and deployment safeguards", () => {
+  for (const item of catalog.items.filter(
+    (entry) => entry.medicalReviewStatus !== "not_medical_instruction",
+  )) {
+    assert.equal(item.requiresDispatcherApproval, true, `${item.id}: dispatcher approval`);
+    assert.equal(item.requiresMedicalReview, true, `${item.id}: medical review`);
+    assert.equal(item.demoOnly, true, `${item.id}: prototype-only restriction`);
+    assert.equal(item.approved, false, `${item.id}: remains unapproved`);
+    assert.equal(item.automaticClinicalSelectionAllowed, false, `${item.id}: automatic clinical selection`);
+    assert.equal(item.clinicalDeploymentAllowed, false, `${item.id}: clinical deployment`);
+    assert.equal(item.reviewRequiredBeforeClinicalUse, true, `${item.id}: professional review required`);
+  }
+});
 
-  const catalogIds = new Set(catalog.items.map((item) => item.id));
-  assert.ok(catalogIds.has("aed-locator"));
-  for (const demoId of DEMO_MEDIA_IDS) {
-    assert.ok(catalogIds.has(demoId), `legacy demo not integrated: ${demoId}`);
+test("catalog contains each existing animation and preserves the AED locator link", () => {
+  const animationFiles = fs.readdirSync(ANIMATIONS_ROOT)
+    .filter((fileName) => fileName.toLowerCase().endsWith(".svg"))
+    .sort();
+  const catalogAnimations = catalog.items.filter((item) => item.mediaType === "animation");
+  assert.equal(catalogAnimations.length, animationFiles.length);
+  assert.deepEqual(
+    catalogAnimations.map((item) => path.basename(item.mediaPath)).sort(),
+    animationFiles,
+  );
+  const locator = getItem("aed-locator");
+  assert.ok(locator);
+  assert.equal(locator.mediaType, "link");
+  assert.equal(locator.mediaPath, "https://defi.co.il/");
+  assert.equal(locator.requiresDispatcherApproval, true);
+});
+
+test("AED locator and physical AED media have distinct selection semantics", () => {
+  const locator = getItem("aed-locator");
+  const device = getItem("aed");
+  const locationFeatures = getCatalogFeatures(locator);
+  const deviceFeatures = getCatalogFeatures(device);
+
+  assert.match(locationFeatures.action, /registry to search for AED locations listed in Israel/u);
+  assert.match(locationFeatures.entities, /web service, not an AED device/u);
+  assert.match(deviceFeatures.action, /Recognize a yellow AED defibrillator/u);
+  assert.equal(isExcludedByDoNotMatch(locator, "Bring an AED to the person."), true);
+  assert.equal(isExcludedByDoNotMatch(locator, "Search listed AED locations in Israel."), false);
+});
+
+test("refined semantic descriptions and tags are consumed by matcher features", () => {
+  for (const id of [
+    "aed-locator",
+    "open-door",
+    "move-to-safety",
+    "share-location",
+    "wait-for-instruction",
+    "put-on-gloves",
+    "guide-ambulance",
+    "prepare-medical-info",
+    "make-space",
+    "wash-hands",
+  ]) {
+    const item = getItem(id);
+    const features = getCatalogFeatures(item);
+    const catalogDescription = item.catalogDescription || item.description.en;
+    assert.ok(features.description.includes(catalogDescription), `${id}: catalog description`);
+    assert.ok(features.action, `${id}: matcher action`);
+    assert.ok(features.entities, `${id}: matcher entities`);
+    for (const tag of item.catalogTags || item.tags?.en || []) {
+      assert.ok(features.description.includes(tag), `${id}: matcher tag ${tag}`);
+    }
   }
-  for (const sourceItem of sourceCatalog) {
-    assert.ok(catalogIds.has(sourceItem.id), `source item not integrated: ${sourceItem.id}`);
-  }
+});
+
+test("open-door metadata excludes closing, pointing, and already-open intents", () => {
+  const door = getItem("open-door");
+  assert.equal(isExcludedByDoNotMatch(door, "Please close the door."), true);
+  assert.equal(isExcludedByDoNotMatch(door, "Point to the door."), true);
+  assert.equal(isExcludedByDoNotMatch(door, "The door is already open."), true);
+  assert.equal(isExcludedByDoNotMatch(door, "Open the door for the team."), false);
 });
 
 test("matcher input includes English and Hebrew catalog descriptions and tags", () => {
@@ -402,12 +460,9 @@ test("malformed catalog records are rejected individually", () => {
   assert.deepEqual(getCatalogFeatures(null), { description: "" });
 });
 
-test("doNotMatch terms exclude broad or ambiguous choking instructions", () => {
-  const backBlows = getItem("choking-back-blows");
+test("doNotMatch terms exclude broad or ambiguous instructions for available media", () => {
   const abdominalThrusts = getItem("choking");
 
-  assert.equal(isExcludedByDoNotMatch(backBlows, "Should we use back blows for choking?"), true);
-  assert.equal(isExcludedByDoNotMatch(backBlows, "האם לבצע טפיחות במקרה של חנק?"), true);
   assert.equal(isExcludedByDoNotMatch(abdominalThrusts, "A coughing person needs help."), true);
   assert.equal(isExcludedByDoNotMatch(abdominalThrusts, "Use abdominal thrusts."), false);
 });
