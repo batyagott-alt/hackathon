@@ -115,4 +115,3 @@ test("client opens the authenticated server stream before sending sequential PCM
     Object.assign(transcriptionService, original);
   }
 });
-
