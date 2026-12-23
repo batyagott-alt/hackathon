@@ -91,6 +91,18 @@ function matchResult(instructionId, text = "Raise your hand.") {
   };
 }
 
+function medicalPrototypeMetadata(medicalReviewStatus = "unreviewed_prototype") {
+  return {
+    requiresDispatcherApproval: true,
+    requiresMedicalReview: true,
+    medicalReviewStatus,
+    demoOnly: true,
+    approved: false,
+    automaticClinicalSelectionAllowed: false,
+    clinicalDeploymentAllowed: false
+  };
+}
+
 test("controlled mode is the default and approval is required before display", async () => {
   const harness = createCoordinatorHarness({
     results: [matchResult("instruction-1")]
@@ -228,11 +240,33 @@ test("AED locator matches as a secure link and remains dispatcher-approval gated
   assert.equal(emissions.at(-1).event, "visual:cancelled");
 });
 
+test("external locator links cannot bypass dispatcher approval", async () => {
+  const harness = createCoordinatorHarness({
+    results: [matchResult("instruction-unapproved-link")],
+    onMatchingError() {},
+    matcher: ({ sessionId, instructionId }) =>
+      createMatch(sessionId, instructionId, "external-link", {
+        mediaUrl: "https://defi.co.il/",
+        mediaType: "link",
+        requiresDispatcherApproval: false
+      })
+  });
+  const result = await harness.coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+
+  assert.equal(result.visualStatus, "unavailable");
+  assert.deepEqual(
+    harness.emissions.map(({ event }) => event),
+    ["visual:unavailable"]
+  );
+});
+
 test("unreviewed medical prototypes are blocked unless designated and dispatcher-approved", async () => {
   const medicalMatch = ({ sessionId, instructionId }) =>
     createMatch(sessionId, instructionId, "cpr", {
-      requiresDispatcherApproval: true,
-      medicalReviewStatus: "unreviewed_prototype"
+      ...medicalPrototypeMetadata()
     });
   const blocked = createCoordinatorHarness({
     results: [matchResult("instruction-cpr")],
@@ -308,8 +342,7 @@ test("approved CPR prototype monitor state is session-scoped, resettable, and cl
     matcher: ({ sessionId, instructionId }) =>
       createMatch(sessionId, instructionId, "cpr", {
         mediaUrl: "/media/animations/cpr.svg",
-        requiresDispatcherApproval: true,
-        medicalReviewStatus: "unreviewed_prototype"
+        ...medicalPrototypeMetadata()
       })
   });
   const { activeSessions, coordinator, emissions } = harness;
@@ -381,6 +414,54 @@ test("approved CPR prototype monitor state is session-scoped, resettable, and cl
     "dispatcher",
     "citizen"
   ]);
+});
+
+test("reference-checked medical prototypes remain demo-only and approval-gated", async () => {
+  const referenceCheckedMatch = ({ sessionId, instructionId }) =>
+    createMatch(sessionId, instructionId, "stroke-smile", {
+      ...medicalPrototypeMetadata("reference_checked_not_clinically_approved")
+    });
+  const prototype = createCoordinatorHarness({
+    allowAutomaticMode: true,
+    allowUnreviewedMedicalPrototypes: true,
+    results: [matchResult("instruction-stroke-smile")],
+    matcher: referenceCheckedMatch
+  });
+
+  const result = await prototype.coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  const proposal = prototype.emissions.find(
+    ({ event }) => event === "visual:proposal"
+  );
+  assert.equal(result.visualStatus, "pending");
+  assert.match(proposal.payload.medicalReviewWarning, /not clinically approved/i);
+  assert.equal(
+    prototype.emissions.some(({ event }) => event === "visual:display"),
+    false
+  );
+  await assert.rejects(
+    prototype.coordinator.setMode("session-a", "automatic"),
+    { code: "MEDICAL_PROTOTYPE_REQUIRES_CONTROLLED_MODE" }
+  );
+  await prototype.coordinator.approve("session-a", "instruction-stroke-smile");
+  assert.equal(prototype.emissions.at(-1).event, "visual:display");
+
+  const unsafeMetadata = createCoordinatorHarness({
+    allowUnreviewedMedicalPrototypes: true,
+    results: [matchResult("instruction-unsafe-stroke")],
+    matcher: ({ sessionId, instructionId }) =>
+      createMatch(sessionId, instructionId, "stroke-smile", {
+        ...medicalPrototypeMetadata("reference_checked_not_clinically_approved"),
+        clinicalDeploymentAllowed: true
+      })
+  });
+  const blocked = await unsafeMetadata.coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  assert.equal(blocked.visualStatus, "unavailable");
 });
 
 test("matches missing server safety metadata are never published", async () => {

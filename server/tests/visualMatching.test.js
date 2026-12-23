@@ -1,13 +1,17 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const { after, before, test } = require("node:test");
 const mediaCatalog = require("../data/mediaCatalog.json");
 const benchmarkCatalog = require("./fixtures/semanticBenchmarkCatalog.json");
 const benchmarkCases = require("./fixtures/semanticBenchmarkCases.json");
-const { validateFixtures } = require("./runSemanticMatchingExperiment");
+const { validateFixtures } = require("./semanticBenchmarkFixtures");
 const {
   getBestVisualMatch,
+  getCatalogFeatures,
   getPerformanceMetrics,
   initializeVisualMatchingService,
+  createVisualMatchPayload,
+  isCatalogMediaAvailable,
   matchVisualInstruction,
 } = require("../services/visualMatchingService");
 
@@ -46,6 +50,18 @@ test("matches across Hebrew and English catalog descriptions", async () => {
   assert.equal(result?.id, "demo-sit-on-chair");
 });
 
+test("new catalog embeddings include Hebrew and English titles, descriptions, and tags", () => {
+  const cpr = mediaCatalog.items.find((item) => item.id === "cpr");
+  const features = getCatalogFeatures(cpr);
+
+  assert.match(features.description, /Two gloved hands/u);
+  assert.match(features.description, /Chest compressions/u);
+  assert.match(features.description, /עיסויי חזה/u);
+  assert.match(features.action, /Press straight down/u);
+  assert.match(features.entities, /training mannequin/u);
+  assert.match(features.direction, /move downward/u);
+});
+
 test("returns null for unrelated text", async () => {
   const weatherResult = await getBestVisualMatch(
     "What is the weather forecast for tomorrow?",
@@ -74,6 +90,8 @@ test("returns the shared integration shape with the instruction identifiers", as
     "requiresDispatcherApproval",
     "medicalReviewStatus",
     "similarityScore",
+    "isDemo",
+    "approved",
   ]);
   assert.equal(result.sessionId, "123");
   assert.equal(result.instructionId, "inst-001");
@@ -82,7 +100,61 @@ test("returns the shared integration shape with the instruction identifiers", as
   assert.equal(result.mediaType, "animation");
   assert.equal(result.requiresDispatcherApproval, false);
   assert.equal(result.medicalReviewStatus, "not_medical_instruction");
+  assert.equal(result.isDemo, true);
+  assert.equal(result.approved, false);
   assert.ok(Number.isFinite(result.similarityScore));
+});
+
+test("the AED locator keeps link metadata and dispatcher approval through matching", async () => {
+  const result = await matchVisualInstruction({
+    sessionId: "123",
+    instructionId: "inst-aed",
+    text: "Search the Defi registry for listed AED locations in Israel.",
+  });
+
+  assert.equal(result?.mediaId, "aed-locator");
+  assert.equal(result?.mediaType, "link");
+  assert.equal(result?.mediaUrl, "https://defi.co.il/");
+  assert.equal(result?.requiresDispatcherApproval, true);
+  assert.equal(result?.linkDetails.providerName, "Defi");
+});
+
+test("medical safety and display metadata are preserved in match payloads", () => {
+  const cpr = mediaCatalog.items.find((item) => item.id === "cpr");
+  const result = createVisualMatchPayload(
+    { ...cpr, displayNoteHe: "המחשה בלבד", similarity: 0.9 },
+    "123",
+    "inst-cpr",
+  );
+
+  assert.equal(result.mediaId, "cpr");
+  assert.equal(result.requiresDispatcherApproval, true);
+  assert.equal(result.requiresMedicalReview, true);
+  assert.equal(result.medicalReviewStatus, "unreviewed_prototype");
+  assert.equal(result.demoOnly, true);
+  assert.equal(result.automaticClinicalSelectionAllowed, false);
+  assert.equal(result.clinicalDeploymentAllowed, false);
+  assert.equal(result.approved, false);
+  assert.equal(result.adultOnly, true);
+  assert.equal(result.reviewRequiredBeforeClinicalUse, true);
+  assert.ok(result.doNotUseFor.includes("live emergencies"));
+  assert.equal(result.recommendedPlayMode, "loop");
+  assert.equal(typeof result.note, "string");
+  assert.equal(result.displayNoteHe, "המחשה בלבד");
+});
+
+test("doNotMatch restrictions are preserved in visual payloads", () => {
+  const choking = mediaCatalog.items.find((item) => item.id === "choking");
+  const result = createVisualMatchPayload(
+    { ...choking, similarity: 0.9 },
+    "123",
+    "inst-choking",
+  );
+
+  assert.equal(result.mediaId, "choking");
+  assert.deepEqual(result.doNotMatch, ["choking", "חנק", "coughing", "שיעול"]);
+  assert.equal(result.requiresDispatcherApproval, true);
+  assert.equal(result.demoOnly, true);
 });
 
 test("returns null through the shared interface when no catalog item matches", async () => {
@@ -116,8 +188,6 @@ test("validates integration identifiers and text", async () => {
 
 test("benchmark fixtures cover all 20 catalog items and contain 40 cases", () => {
   validateFixtures();
-  assert.equal(benchmarkCatalog.items.length, 20);
-  assert.equal(benchmarkCases.length, 40);
 
   const newItems = benchmarkCatalog.items.slice(5);
   assert.equal(newItems.length, 15);
@@ -135,6 +205,76 @@ test("benchmark fixtures cover all 20 catalog items and contain 40 cases", () =>
       .map((testCase) => testCase.expectedMediaId),
   );
   assert.ok(newItems.every((item) => positiveIds.has(item.id)));
+});
+
+test("importing the semantic experiment does not load dotenv", () => {
+  const dotenvPath = require.resolve("dotenv");
+  assert.equal(require.cache[dotenvPath], undefined);
+
+  require("./runSemanticMatchingExperiment");
+
+  assert.equal(require.cache[dotenvPath], undefined);
+});
+
+test("a newer catalog generation wins over an in-flight initialization", async () => {
+  const previousPrototypeMode = process.env.VISUAL_PROTOTYPE_DEMO_MODE;
+  try {
+    process.env.VISUAL_PROTOTYPE_DEMO_MODE = "false";
+    await initializeVisualMatchingService();
+    assert.equal(
+      getPerformanceMetrics().catalogExcludedDemoOnlyItemCount,
+      30,
+    );
+
+    process.env.VISUAL_PROTOTYPE_DEMO_MODE = "true";
+    const earlierInitialization = initializeVisualMatchingService();
+
+    const deadline = Date.now() + 10000;
+    while (
+      getPerformanceMetrics().catalogExcludedDemoOnlyItemCount !== 0 &&
+      Date.now() < deadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(
+      getPerformanceMetrics().catalogExcludedDemoOnlyItemCount,
+      0,
+      "prototype catalog initialization should start before the newer generation",
+    );
+    let earlierInitializationSettled = false;
+    earlierInitialization.then(() => {
+      earlierInitializationSettled = true;
+    });
+
+    process.env.VISUAL_PROTOTYPE_DEMO_MODE = "false";
+    const currentInitialization = initializeVisualMatchingService();
+    await currentInitialization;
+    process.env.VISUAL_PROTOTYPE_DEMO_MODE = "true";
+    const restartedInitialization = initializeVisualMatchingService();
+
+    assert.equal(earlierInitializationSettled, false);
+    assert.notEqual(
+      restartedInitialization,
+      earlierInitialization,
+      "a stale generation must not be reused after returning to the initialized snapshot",
+    );
+    await Promise.all([
+      earlierInitialization,
+      currentInitialization,
+      restartedInitialization,
+    ]);
+    assert.equal(
+      getPerformanceMetrics().catalogExcludedDemoOnlyItemCount,
+      0,
+    );
+  } finally {
+    if (previousPrototypeMode === undefined) {
+      delete process.env.VISUAL_PROTOTYPE_DEMO_MODE;
+    } else {
+      process.env.VISUAL_PROTOTYPE_DEMO_MODE = previousPrototypeMode;
+    }
+    await initializeVisualMatchingService();
+  }
 });
 
 test("supports a per-call threshold override and rejects invalid values", async () => {
@@ -173,13 +313,38 @@ test("rejects low-margin candidates instead of guessing", async () => {
 });
 
 test("loads the model and catalog embeddings once and records timings", async () => {
-  await getBestVisualMatch("Open the link on your phone.", { threshold: 0 });
+  const originalStatSync = fs.statSync;
+  let syncStatCalls = 0;
+  fs.statSync = function (...args) {
+    syncStatCalls += 1;
+    return originalStatSync.apply(this, args);
+  };
+  try {
+    await getBestVisualMatch("Open the link on your phone.", { threshold: 0 });
+    await getBestVisualMatch("Please lift one of your hands.");
+  } finally {
+    fs.statSync = originalStatSync;
+  }
+  assert.equal(syncStatCalls, 0, "matching must not synchronously stat catalog media files");
   const metrics = getPerformanceMetrics();
 
   assert.ok(metrics.modelLoadMs > 0);
   assert.ok(metrics.catalogEmbeddingMs > 0);
   assert.ok(metrics.lastMatchMs > 0);
   assert.ok(metrics.matchCount >= 10);
-  assert.equal(metrics.catalogItemCount, mediaCatalog.items.length);
-  assert.ok(metrics.catalogFeatureVectorCount >= mediaCatalog.items.length);
+  const availableItems = mediaCatalog.items.filter(isCatalogMediaAvailable);
+  const prototypeDemoEnabled = process.env.VISUAL_PROTOTYPE_DEMO_MODE === "true";
+  const matchableItems = availableItems.filter(
+    (item) => item.demoOnly !== true || prototypeDemoEnabled,
+  );
+  assert.equal(metrics.catalogItemCount, matchableItems.length);
+  assert.equal(
+    metrics.catalogUnavailableItemCount,
+    mediaCatalog.items.length - availableItems.length,
+  );
+  assert.equal(
+    metrics.catalogExcludedDemoOnlyItemCount,
+    availableItems.length - matchableItems.length,
+  );
+  assert.ok(metrics.catalogFeatureVectorCount >= matchableItems.length);
 });

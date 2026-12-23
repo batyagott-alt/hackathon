@@ -178,15 +178,28 @@ test("citizen accepts secure locator links as visual displays", () => {
   socket.dispatch("visual:display", {
     ...visualPayload("room-a", "aed-locator"),
     mediaUrl: "https://defi.co.il/",
-    mediaType: "link"
+    mediaType: "link",
+    requiresDispatcherApproval: true,
+    linkDetails: { providerName: "Defi", coverageLabel: "Israel only" }
   });
   socket.dispatch("visual:display", {
     ...visualPayload("room-a", "insecure-locator"),
     mediaUrl: "http://example.test/",
-    mediaType: "link"
+    mediaType: "link",
+    requiresDispatcherApproval: true
+  });
+  socket.dispatch("visual:display", {
+    ...visualPayload("room-a", "automatic-locator"),
+    mediaUrl: "https://defi.co.il/",
+    mediaType: "link",
+    requiresDispatcherApproval: false
   });
 
   assert.deepEqual(displays.map(({ mediaId }) => mediaId), ["media-aed-locator"]);
+  assert.deepEqual(displays[0].linkDetails, {
+    providerName: "Defi",
+    coverageLabel: "Israel only"
+  });
   unsubscribe();
 });
 
