@@ -292,6 +292,17 @@ and `נא לא לפתוח את המחברת` as prohibitions, not active positiv
 They produce `NO_MATCH` unless the dispatcher is clearly canceling an already
 active instruction, in which case the result is `CANCELLED`.
 
+Negation is evaluated in relation to the proposed action rather than by a
+negative word anywhere in the utterance. For example, `There is no time, open
+the door` and `אין זמן, פתח את הדלת` retain the positive door instruction. A
+grounded action that falls within a negated clause is held and reported to the
+dispatcher. A negative clause does not cancel an unrelated active instruction;
+the cancellation must explicitly refer to that instruction or prohibit its
+active action. If the scope cannot be established, the result fails closed.
+Split transcript segments are evaluated together, and canceled or superseded
+instruction IDs invalidate pending approvals, displayed visuals, and late
+matching results on both screens.
+
 When a dispatcher replaces an instruction, the extracted `MATCH` text contains
 the new actionable instruction, not framing that only announces a correction
 or replacement (for example, `Replace that instruction:`, `Correction:`, or

@@ -1,6 +1,7 @@
 "use strict";
 
 const { transcriptionService } = require("../services/transcriptionService");
+const { transcriptionLanguageCodes } = require("../services/languageService");
 const { translationService } = require("../services/translationService");
 const { ttsService } = require("../services/ttsService");
 const { instructionTtsService } = require("../services/instructionTtsService");
@@ -501,12 +502,30 @@ function registerTranscriptSocket(io, socket, options = {}) {
 
   ensureTranslationPipeline(io);
   let stream = null;
+  let streamEnded = false;
   let disconnected = false;
+  function notifyDispatcher(state, details = {}) {
+    if (context.speaker !== "citizen") return;
+    const dispatcher = getSessionMembers(context.sessionId)?.get("dispatcher");
+    for (const id of dispatcher?.socketIds || []) {
+      io.to(id).emit("citizen:transcription", {
+        sessionId: context.sessionId, state, ...details
+      });
+    }
+  }
   const unsubscribeTranscript = transcriptionService.subscribeTranscripts(
     (transcript) => socket.emit("transcript:update", transcript),
     { sessionId: context.sessionId }
   );
   const unsubscribers = [
+    transcriptionService.on("stream:connection", (event) => {
+      if (event.sessionId === context.sessionId && event.speaker === context.speaker) {
+        socket.emit("transcription:connection", event);
+        if (stream && event.streamId === stream.streamId && !stream.closing) {
+          notifyDispatcher(event.state, { attempt: event.attempt, limit: event.limit });
+        }
+      }
+    }),
     transcriptionService.on("routing:update", (update) => {
       if (update.sessionId === context.sessionId) {
         socket.emit("transcript:update", update);
@@ -523,6 +542,10 @@ function registerTranscriptSocket(io, socket, options = {}) {
       }
     }),
     transcriptionService.on("stream:error", (event) => {
+      if (event.sessionId === context.sessionId && event.speaker === context.speaker &&
+          stream && event.streamId === stream.streamId && !stream.closing) {
+        notifyDispatcher("interrupted");
+      }
       if (event.sessionId === context.sessionId) {
         emitError(socket, "transcript:error", event.error, "TRANSCRIPTION_FAILED",
           "Transcription stream failed.");
@@ -535,6 +558,11 @@ function registerTranscriptSocket(io, socket, options = {}) {
         && stream
         && event.streamId === stream.streamId
       ) {
+        if (!stream.closing) {
+          notifyDispatcher("unavailable");
+          socket.emit("audio:stopped", { streamId: stream.streamId });
+        }
+        streamEnded = true;
         stream = null;
       }
     })
@@ -543,7 +571,9 @@ function registerTranscriptSocket(io, socket, options = {}) {
   function failActiveStream(error, message) {
     emitError(socket, "transcript:error", error, "INVALID_AUDIO", message);
     if (stream && !stream.closing) {
+      notifyDispatcher("unavailable");
       stream.closing = true;
+      socket.emit("audio:stopped", { streamId: stream.streamId });
       void transcriptionService.endStream(
         context.sessionId,
         context.speaker,
@@ -559,6 +589,15 @@ function registerTranscriptSocket(io, socket, options = {}) {
       });
     }
   }
+
+  socket.on("transcription:settings", (callback) => {
+    const language = (process.env.DEEPGRAM_TRANSCRIPTION_LANGUAGE || "multi").trim();
+    acknowledge(callback, {
+      language,
+      hintsEnabled: language === "multi" && process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED === "true",
+      codes: transcriptionLanguageCodes
+    });
+  });
 
   socket.on("language:profile", (payload, callback) => {
     if (isSessionEnded(context.sessionId)) {
@@ -636,6 +675,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
 
   let streamStarting = false;
   socket.on("audio:start", async (payload, callback) => {
+    if (process.env.DEEPGRAM_TRACE === "true") console.info("[STT] audio:start", context.speaker, Date.now());
     if (
       !payload
       || payload.sessionId !== context.sessionId
@@ -675,6 +715,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
         nextSequence: 0,
         closing: false
       };
+      streamEnded = false;
       acknowledge(callback, {
         ok: true,
         sessionId: context.sessionId,
@@ -684,6 +725,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
       });
     } catch (error) {
       stream = null;
+      notifyDispatcher("unavailable");
       acknowledge(callback, { ok: false, code: "TRANSCRIPTION_START_FAILED", message: error.message });
     } finally {
       streamStarting = false;
@@ -691,6 +733,8 @@ function registerTranscriptSocket(io, socket, options = {}) {
   });
 
   socket.on("audio:chunk", (payload) => {
+    // Frames already in transit must not overwrite the original stream error.
+    if (streamEnded || stream?.closing) return;
     if (
       !payload
       || payload.sessionId !== context.sessionId
@@ -762,6 +806,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
         endingStream.streamId
       );
       if (stream === endingStream) {
+        streamEnded = true;
         stream = null;
       }
       acknowledge(callback, { ok: true, ...result });
@@ -1037,7 +1082,8 @@ function registerTranscriptSocket(io, socket, options = {}) {
     }
   });
 
-  socket.on("disconnect", () => {
+  socket.on("disconnect", (reason) => {
+    if (process.env.DEEPGRAM_TRACE === "true") console.info("[STT] socket disconnected", context.speaker, reason, Date.now());
     disconnected = true;
     unsubscribeTranscript();
     for (const unsubscribe of unsubscribers) {
@@ -1051,6 +1097,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
     const activeStream = stream;
     stream = null;
     if (activeStream) {
+      if (!activeStream.closing) notifyDispatcher("interrupted");
       activeStream.closing = true;
       void transcriptionService.endStream(
         context.sessionId,

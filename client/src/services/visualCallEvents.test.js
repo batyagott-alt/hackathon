@@ -49,6 +49,24 @@ function visualPayload(sessionId, instructionId, mediaId = `media-${instructionI
   };
 }
 
+test("only the same room's dispatcher receives each negation hold, without clearing visuals", () => {
+  const socket = new FakeSocket();
+  const seen = [];
+  const subscribe = role => subscribeToVisualCallEvents(socket, "a", role, {
+    onHeld: () => seen.push(role), onClear: () => assert.fail("unexpected visual clear")
+  });
+  const unsubscribe = subscribe("dispatcher");
+  const leave = subscribe("citizen");
+  const send = sessionId => socket.dispatch("instruction:held", { sessionId, reason: "NEGATED_SOURCE" });
+  send("b");
+  send("a");
+  send("a");
+  unsubscribe();
+  send("a");
+  leave();
+  assert.deepEqual(seen, ["dispatcher", "dispatcher"]);
+});
+
 test("citizen events are room-scoped, replace visuals, and ignore stale clears", () => {
   const socket = new FakeSocket();
   const displays = [];
@@ -146,6 +164,11 @@ test("dispatcher proposals are room-scoped and cancellation matches the active i
     sessionId: "room-a",
     instructionId: "instruction-4"
   });
+  assert.equal(clears.length, 1);
+  socket.dispatch("visual:no-match", {
+    sessionId: "room-a",
+    instructionId: "instruction-3"
+  });
   assert.equal(clears.at(-1).reason, "visual:no-match");
 
   socket.dispatch("visual:proposal", visualPayload("room-a", "instruction-5"));
@@ -153,12 +176,33 @@ test("dispatcher proposals are room-scoped and cancellation matches the active i
     sessionId: "room-a",
     instructionId: "instruction-6"
   });
+  assert.equal(clears.at(-1).reason, "visual:no-match");
+  socket.dispatch("visual:unavailable", {
+    sessionId: "room-a",
+    instructionId: "instruction-5"
+  });
   assert.equal(clears.at(-1).reason, "visual:unavailable");
+
+  const clearFor = "instruction-7";
+  socket.dispatch("visual:proposal", visualPayload("room-a", clearFor));
+  socket.dispatch("visual:clear", {
+    sessionId: "room-a",
+    instructionId: "instruction-6",
+    reason: "instruction-replaced"
+  });
+  assert.equal(clears.at(-1).reason, "visual:unavailable");
+  socket.dispatch("visual:clear", {
+    sessionId: "room-a",
+    instructionId: clearFor,
+    reason: "operator-cancelled"
+  });
+  assert.equal(clears.at(-1).reason, "operator-cancelled");
   assert.deepEqual(proposals.map(({ instructionId }) => instructionId), [
     "instruction-1",
     "instruction-2",
     "instruction-3",
-    "instruction-5"
+    "instruction-5",
+    "instruction-7"
   ]);
 
   unsubscribe();
@@ -178,15 +222,28 @@ test("citizen accepts secure locator links as visual displays", () => {
   socket.dispatch("visual:display", {
     ...visualPayload("room-a", "aed-locator"),
     mediaUrl: "https://defi.co.il/",
-    mediaType: "link"
+    mediaType: "link",
+    requiresDispatcherApproval: true,
+    linkDetails: { providerName: "Defi", coverageLabel: "Israel only" }
   });
   socket.dispatch("visual:display", {
     ...visualPayload("room-a", "insecure-locator"),
     mediaUrl: "http://example.test/",
-    mediaType: "link"
+    mediaType: "link",
+    requiresDispatcherApproval: true
+  });
+  socket.dispatch("visual:display", {
+    ...visualPayload("room-a", "automatic-locator"),
+    mediaUrl: "https://defi.co.il/",
+    mediaType: "link",
+    requiresDispatcherApproval: false
   });
 
   assert.deepEqual(displays.map(({ mediaId }) => mediaId), ["media-aed-locator"]);
+  assert.deepEqual(displays[0].linkDetails, {
+    providerName: "Defi",
+    coverageLabel: "Israel only"
+  });
   unsubscribe();
 });
 

@@ -276,8 +276,103 @@ function createStaleAnalysisResult(sessionId) {
   return createResult(sessionId, "INCOMPLETE", "STALE_ANALYSIS");
 }
 
+function normalizeNegationText(text) {
+  return text
+    .normalize("NFKC")
+    .replace(/[\u0591-\u05c7]/gu, "")
+    .replace(/[’‘]/gu, "'")
+    .replace(/\.{2,}|…/gu, " ")
+    .toLowerCase()
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
+function hasNegationCue(text) {
+  return /(?:^|\s)(?:don't|dont|do not|not|never|no|can't|cannot|לא|אין|אסור)(?=\s|$)/u.test(
+    normalizeNegationText(text)
+  ) || /(?:^|\s)אל\s+ת\p{L}+/u.test(normalizeNegationText(text));
+}
+
+function getNegatedInstructionScope(text, instructionText) {
+  const source = normalizeNegationText(text);
+  const instruction = normalizeNegationText(instructionText);
+  if (!instruction) return "uncertain";
+
+  const locations = [];
+  let searchFrom = 0;
+  while (searchFrom < source.length) {
+    const index = source.indexOf(instruction, searchFrom);
+    if (index === -1) break;
+    locations.push(index);
+    searchFrom = index + instruction.length;
+  }
+  if (locations.length === 0) return "uncertain";
+
+  const negationPattern =
+    /(?:^|\s)(?:don't|dont|do not|not|never|no|can't|cannot|לא|אין|אסור)(?=\s|$)|(?:^|\s)אל\s+ת\p{L}+/u;
+  for (const index of locations) {
+    const clauseStart = Math.max(
+      source.lastIndexOf(",", index),
+      source.lastIndexOf(";", index),
+      source.lastIndexOf(":", index),
+      source.lastIndexOf(".", index),
+      source.lastIndexOf("!", index),
+      source.lastIndexOf("?", index),
+      source.lastIndexOf("؟", index),
+      source.lastIndexOf("׃", index)
+    ) + 1;
+    const clause = source.slice(clauseStart, index + instruction.length);
+    if (negationPattern.test(clause)) return "negated";
+  }
+  return "clear";
+}
+
+function joinSegments(segments) {
+  return segments.reduce((text, segment) => {
+    if (text === "") return segment.text.trim();
+    return /^[,.;:!?؟׃]/u.test(segment.text.trim())
+      ? text + segment.text.trim()
+      : `${text} ${segment.text.trim()}`;
+  }, "");
+}
+
+function isExplicitCancellation(text) {
+  const normalized = normalizeNegationText(text);
+  return /^(?:(?:please|kindly)\s+)?(?:cancel|stop|withdraw|revoke|disregard|forget)(?:\s+(?:that|this|the|my|previous|active|current))?(?:\s+instruction)?[.!?؟׃]*$/u.test(
+    normalized
+  ) || /^(?:(?:בבקשה)\s+)?(?:בטל|בטלי|תבטל|תבטלי|עצור|עצרי|תעצור|תעצרי)(?:\s+את)?(?:\s+ההנחיה(?:\s+(?:הפעילה|הקודמת))?|\s+הפעולה|\s+זה)?[.!?؟׃]*$/u.test(
+    normalized
+  );
+}
+
+function isCancellationGrounded(state, cancellationText) {
+  if (isExplicitCancellation(cancellationText)) return true;
+  const activeText = normalizeNegationText(state.activeInstruction?.text || "")
+    .replace(/^(?:(?:please|kindly)\s+|בבקשה\s+|נא\s+)/u, "")
+    .replace(/[.!?؟׃]+$/u, "");
+  if (!activeText) return false;
+  const source = joinSegments(getPendingGroundingSegments(state));
+  if (getNegatedInstructionScope(source, activeText) === "negated") return true;
+
+  const hebrewImperative = /^([\u05d0-\u05ea]{2,})(\s+[\u05d0-\u05ea].*)$/u.exec(activeText);
+  if (hebrewImperative) {
+    const negatedForm = `ת${hebrewImperative[1]}${hebrewImperative[2]}`;
+    return getNegatedInstructionScope(source, negatedForm) === "negated";
+  }
+  return false;
+}
+
 function applyAnalysisResult(sessionId, state, analysis) {
   if (analysis.status === "MATCH" && typeof analysis.text === "string") {
+    const groundingSegments = getPendingGroundingSegments(state);
+    const scope = getNegatedInstructionScope(
+      joinSegments(groundingSegments),
+      analysis.text
+    );
+    if (scope !== "clear") {
+      state.pendingDispatcherMessages = [];
+      return createResult(sessionId, "NO_MATCH", "NEGATED_SOURCE");
+    }
     const result = createInstructionResult(
       sessionId,
       state,
@@ -289,6 +384,12 @@ function applyAnalysisResult(sessionId, state, analysis) {
   }
 
   if (analysis.status === "CANCELLED") {
+    // An explicit cancellation with nothing active still returns CANCELLED with
+    // no instructionId; only a cancellation the transcript cannot ground is held.
+    if (!isCancellationGrounded(state, analysis.text)) {
+      state.pendingDispatcherMessages = [];
+      return createResult(sessionId, "NO_MATCH", "NEGATED_SOURCE");
+    }
     const result = cancelActiveInstruction(
       sessionId,
       state,
@@ -299,8 +400,13 @@ function applyAnalysisResult(sessionId, state, analysis) {
   }
 
   if (analysis.status === "NO_MATCH") {
+    const reason = hasNegationCue(
+      joinSegments(getPendingGroundingSegments(state))
+    )
+      ? "NEGATED_SOURCE"
+      : undefined;
     state.pendingDispatcherMessages = [];
-    return createResult(sessionId, analysis.status);
+    return createResult(sessionId, analysis.status, reason);
   }
 
   if (analysis.status === "INCOMPLETE") {

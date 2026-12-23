@@ -41,18 +41,35 @@ same `visual:proposal` to the dispatcher for preview/cancellation and sends
 items with `requiresDispatcherApproval: false`. Items marked as requiring
 approval stay pending until the dispatcher approves them, including in
 automatic mode. Both payloads preserve the media match fields and include the
-recognized `text`. A new instruction clears the previous visualization.
+recognized `text`. External links are always dispatcher-gated, and their
+`linkDetails` and safety metadata remain in the proposal and display payload.
+Per-item notes, display warnings, usage restrictions, and playback metadata are
+also forwarded to the client; notes and restrictions are shown with the visual.
+A new instruction clears the previous visualization.
 
 The server validates each match's `medicalReviewStatus` and
 `requiresDispatcherApproval` before publishing it. Unreviewed medical
-prototypes are blocked by default. A designated prototype deployment may set
+prototypes and reference-checked-but-not-clinically-approved medical visuals
+are blocked by default. A designated prototype deployment may set
 `VISUAL_PROTOTYPE_DEMO_MODE=true`; this permits them only in controlled mode,
 where a dispatcher must approve them. The dispatcher proposal and citizen
-display include a prominent warning that the visual is unreviewed, not
-clinically validated, and for demonstration only. Unreviewed medical visuals
-are never displayed in automatic mode. The standalone `/api/visual-matching`
-route has no dispatcher approval step, so it only returns non-medical items
-that do not require dispatcher approval.
+display include a prominent warning that the visual is not clinically approved
+and for demonstration only. Medical prototype visuals are never displayed in
+automatic mode. The matcher excludes local catalog items whose media files are missing and
+logs their IDs. It refreshes its asynchronous media snapshot at most one second
+after a change, rather than synchronously probing every media file on each
+match. Catalog `doNotMatch` phrases exclude a candidate before ranking;
+ambiguous remaining candidates still fail closed at the configured margin.
+Catalog records whose media files are missing are retained in
+`server/data/deferredMediaCatalog.json` for metadata preservation, but only
+`server/data/mediaCatalog.json` is loaded by the matcher. Re-add deferred items
+only after their local media files are present and catalog integrity checks pass.
+Items marked `demoOnly` are not indexed unless
+`VISUAL_PROTOTYPE_DEMO_MODE=true`. Animation `recommendedPlayMode` metadata is
+preserved through the visual payload; SVG assets retain their native playback
+timing in the existing image viewer. The standalone `/api/visual-matching` route has no
+dispatcher approval step, so it only returns non-medical items that do not
+require dispatcher approval.
 
 The dispatcher also receives `visual:no-match` or `visual:unavailable` with
 `{ "sessionId": "...", "instructionId": "..." }` when the current instruction

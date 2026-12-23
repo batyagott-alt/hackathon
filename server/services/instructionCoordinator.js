@@ -1,4 +1,8 @@
 const VALID_MODES = new Set(["automatic", "controlled"]);
+const MEDICAL_PROTOTYPE_REVIEW_STATUSES = new Set([
+  "unreviewed_prototype",
+  "reference_checked_not_clinically_approved"
+]);
 const CPR_PROTOTYPE_VISUAL = Object.freeze({
   mediaId: "cpr",
   mediaType: "animation",
@@ -174,13 +178,15 @@ function createInstructionCoordinator({
         });
       }
     }
-    await notify(sessionId, "citizen", "visual:clear", {
-      sessionId,
-      instructionId,
-      reason
-    }, {
-      allowDuringEnding: true
-    });
+    for (const role of ["citizen", "dispatcher"]) {
+      await notify(sessionId, role, "visual:clear", {
+        sessionId,
+        instructionId,
+        reason
+      }, {
+        allowDuringEnding: true
+      });
+    }
   }
 
   function isCurrentMatch(
@@ -213,10 +219,24 @@ function createInstructionCoordinator({
         typeof match.mediaUrl === "string" &&
         match.mediaUrl.trim() !== "" &&
         isSupportedMediaType &&
+        (match.mediaType !== "link" ||
+          match.requiresDispatcherApproval === true) &&
         typeof match.requiresDispatcherApproval === "boolean" &&
-        ["unreviewed_prototype", "not_medical_instruction"].includes(
+        [
+          ...MEDICAL_PROTOTYPE_REVIEW_STATUSES,
+          "not_medical_instruction"
+        ].includes(
           match.medicalReviewStatus
         ) &&
+        (!MEDICAL_PROTOTYPE_REVIEW_STATUSES.has(match.medicalReviewStatus) ||
+          (
+            match.requiresDispatcherApproval === true &&
+            match.requiresMedicalReview === true &&
+            match.demoOnly === true &&
+            match.automaticClinicalSelectionAllowed === false &&
+            match.clinicalDeploymentAllowed === false &&
+            match.approved === false
+          )) &&
         (match.similarityScore === null ||
           (typeof match.similarityScore === "number" &&
             Number.isFinite(match.similarityScore)))
@@ -315,12 +335,11 @@ function createInstructionCoordinator({
     }
 
     if (result.status === "CANCELLED") {
-      const cancelledId = result.instructionId || session.activeInstructionId;
-      if (
-        result.instructionId &&
-        session.activeInstructionId &&
-        result.instructionId !== session.activeInstructionId
-      ) {
+      const cancelledId = result.instructionId;
+      if (typeof cancelledId !== "string" || cancelledId.trim() === "") {
+        return result;
+      }
+      if (cancelledId !== session.activeInstructionId) {
         return { sessionId, status: "STALE" };
       }
 
@@ -344,6 +363,11 @@ function createInstructionCoordinator({
       typeof result.text !== "string" ||
       result.text.trim() === ""
     ) {
+      if (result.status === "NO_MATCH" && result.reason === "NEGATED_SOURCE") {
+        await notify(sessionId, "dispatcher", "instruction:held", {
+          sessionId, reason: result.reason
+        });
+      }
       return result;
     }
 
@@ -448,8 +472,13 @@ function createInstructionCoordinator({
     }
 
     if (
-      match.medicalReviewStatus === "unreviewed_prototype" &&
+      MEDICAL_PROTOTYPE_REVIEW_STATUSES.has(match.medicalReviewStatus) &&
       (match.requiresDispatcherApproval !== true ||
+        match.requiresMedicalReview !== true ||
+        match.demoOnly !== true ||
+        match.automaticClinicalSelectionAllowed !== false ||
+        match.clinicalDeploymentAllowed !== false ||
+        match.approved !== false ||
         !allowUnreviewedMedicalPrototypes ||
         session.mode === "automatic")
     ) {
@@ -464,10 +493,12 @@ function createInstructionCoordinator({
 
     session.candidate = {
       ...match,
-      ...(match.medicalReviewStatus === "unreviewed_prototype"
+      ...(MEDICAL_PROTOTYPE_REVIEW_STATUSES.has(match.medicalReviewStatus)
         ? {
             medicalReviewWarning:
-              "Unreviewed prototype medical visual. Not clinically validated; for demonstration only. Follow dispatcher instructions, not this animation alone."
+              match.medicalReviewStatus === "unreviewed_prototype"
+                ? "Unreviewed prototype medical visual. Not clinically validated; for demonstration only. Follow dispatcher instructions, not this animation alone."
+                : "Reference checked, but not clinically approved. For demonstration only. Follow dispatcher instructions, not this animation alone."
           }
         : {}),
       text: result.text
@@ -494,7 +525,9 @@ function createInstructionCoordinator({
     const session = getSession(sessionId);
     if (
       mode === "automatic" &&
-      session.candidate?.medicalReviewStatus === "unreviewed_prototype"
+      MEDICAL_PROTOTYPE_REVIEW_STATUSES.has(
+        session.candidate?.medicalReviewStatus
+      )
     ) {
       throw Object.assign(
         new Error("Unreviewed medical prototypes require controlled mode."),

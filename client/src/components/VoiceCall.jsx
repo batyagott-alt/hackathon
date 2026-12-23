@@ -31,6 +31,40 @@ function VoiceCall({
   const [microphoneEnabled, setMicrophoneEnabled] = useState(false);
   const [muted, setMuted] = useState(false);
   const [audioStatus, setAudioStatus] = useState("Not sending");
+  const [notice, setNotice] = useState("");
+  const [citizenNotice, setCitizenNotice] = useState("");
+  useEffect(() => {
+    if (!socket || role !== "dispatcher") return;
+    let interrupted = false;
+    let timer;
+    const clear = () => {
+      clearTimeout(timer);
+      setCitizenNotice("");
+    };
+    function update(event) {
+      if (event.sessionId !== sessionId) return;
+      clearTimeout(timer);
+      if (event.state === "connected") {
+        if (!interrupted) return;
+        setCitizenNotice("Citizen transcription restored");
+        interrupted = false;
+        timer = setTimeout(clear, 4000);
+        return;
+      }
+      interrupted = true;
+      setCitizenNotice(event.state === "reconnecting"
+        ? `Citizen transcription interrupted. Reconnecting (${event.attempt}/${event.limit})`
+        : event.state === "unavailable" ? "Citizen transcription unavailable. Ask the citizen to retry."
+        : "Citizen transcription interrupted");
+    }
+    socket.on("citizen:transcription", update);
+    socket.on("disconnect", clear);
+    return () => {
+      clearTimeout(timer);
+      socket.off("citizen:transcription", update);
+      socket.off("disconnect", clear);
+    };
+  }, [socket, role, sessionId]);
   const [error, setError] = useState("");
   const iceConfig = useMemo(getIceServerConfig, []);
   const audioWorkletUrl = `${import.meta.env.BASE_URL}worklets/pcm16kProcessor.js`;
@@ -54,6 +88,7 @@ function VoiceCall({
         audioWorkletUrl,
         onStatus: setVoiceStatus,
         onAudioStatus: setAudioStatus,
+        onTransportNotice: setNotice,
         onError: setError,
         onMicrophoneChange: (enabled, isMuted) => {
           setMicrophoneEnabled(enabled);
@@ -121,6 +156,15 @@ function VoiceCall({
     sessionRef.current?.retryAudioStreaming();
   }
 
+  const unavailable = audioStatus === "Audio processing unavailable" && microphoneEnabled;
+  const feedback = unavailable || notice || citizenNotice ? (
+    <span className="transcription-notice" role="status">
+      {citizenNotice && <span>{citizenNotice}</span>}
+      {(unavailable || notice) && <span>{unavailable ? "Your transcription is unavailable" : notice}</span>}
+      {unavailable && <button type="button" onClick={retryAudioStreaming}>Retry transcription</button>}
+    </span>
+  ) : null;
+
   if (variant === "dispatcher") {
     const microphoneLabel = !microphoneEnabled
       ? "Enable microphone"
@@ -132,6 +176,7 @@ function VoiceCall({
 
     return (
       <section className="dispatcher-call__voice" aria-label="Voice call controls">
+        {feedback}
         {remoteStream && (
           <audio
             ref={audioRef}
@@ -180,6 +225,7 @@ function VoiceCall({
 
     return (
       <section className="citizen-call__controls" aria-label="Call controls">
+        {feedback}
         {remoteStream && (
           <audio
             ref={audioRef}
@@ -272,11 +318,7 @@ function VoiceCall({
       <p className={`audio-transmission-status ${audioStatus === "Sending audio to server" ? "sending" : ""}`}>
         Audio transmission: <strong>{audioStatus}</strong>
       </p>
-      {audioStatus === "Audio processing unavailable" && microphoneEnabled && (
-        <button className="voice-control-button" onClick={retryAudioStreaming}>
-          Retry Audio Stream
-        </button>
-      )}
+      {feedback}
       {!webRtcSupported && (
         <p className="voice-error" role="alert">This browser does not support WebRTC voice calls.</p>
       )}

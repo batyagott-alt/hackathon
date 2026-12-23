@@ -139,6 +139,25 @@ video.visual-guide__media {
   font-weight: 650;
 }
 
+.visual-guide__notes {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-left: 3px solid #6c7f87;
+  border-radius: 6px;
+  color: #38484f;
+  background: #f0f4f5;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.visual-guide__notes p {
+  margin: 0;
+}
+
+.visual-guide__notes p + p {
+  margin-top: 5px;
+}
+
 @media (max-width: 800px) {
   .visual-guide__canvas {
     min-height: 270px;

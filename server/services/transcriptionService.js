@@ -183,6 +183,11 @@ function createTranscriptionService(options = {}) {
 
       try {
         provider.createTranscriptionConnection(sessionId, speaker, {
+        onConnectionState(details) {
+          if (streams.get(key) === stream && !stream.closing) {
+            events.emit("stream:connection", { sessionId, speaker, streamId: stream.id, ...details });
+          }
+        },
         onTranscript(result) {
           if (stream.closed) {
             return;

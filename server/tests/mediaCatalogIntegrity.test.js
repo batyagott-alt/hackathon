@@ -2,12 +2,22 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
+const {
+  getCatalogFeatures,
+  getCatalogItemProblem,
+  isExcludedByDoNotMatch,
+  isCatalogMediaAvailable,
+  isValidCatalogItem,
+} = require("../services/visualMatchingService");
 
 const catalog = require("../data/mediaCatalog.json");
 const sourceCatalog = require("../data/animationCatalog.source.json");
+const deferredCatalog = require("../data/deferredMediaCatalog.json");
+const legacySemanticMetadata = require("./fixtures/legacyAnimationSemanticMetadata.json");
 
 const SERVER_ROOT = path.resolve(__dirname, "..");
 const CLIENT_PUBLIC_ROOT = path.resolve(SERVER_ROOT, "../client/public");
+const ANIMATIONS_ROOT = path.join(CLIENT_PUBLIC_ROOT, "media", "animations");
 const DEMO_MEDIA_IDS = [
   "demo-phone-link",
   "demo-raise-hand",
@@ -18,8 +28,19 @@ const DEMO_MEDIA_IDS = [
 const ALLOWED_MEDIA_TYPES = ["animation", "video", "link"];
 const ALLOWED_REVIEW_STATUSES = [
   "unreviewed_prototype",
+  "reference_checked_not_clinically_approved",
   "not_medical_instruction",
 ];
+const REQUIRED_NEW_SAFETY_FIELDS = [
+  "requiresDispatcherApproval",
+  "requiresMedicalReview",
+  "medicalReviewStatus",
+  "demoOnly",
+  "automaticClinicalSelectionAllowed",
+  "clinicalDeploymentAllowed",
+  "adultOnly",
+];
+const ALLOWED_PLAY_MODES = ["once", "loop", "static"];
 // Mirrors the media URL rule enforced by client/src/components/VisualGuide.jsx.
 const LOCAL_MEDIA_URL = /^\/media\/(?:animations|videos)\/(?!.*\.\.)[A-Za-z0-9._/-]+$/u;
 
@@ -45,26 +66,67 @@ test("catalog keeps its versioned items array and unique identifiers", () => {
   assert.ok(Array.isArray(catalog.items));
 
   const ids = catalog.items.map((item) => item.id);
+  assert.equal(ids.length, 36);
   assert.equal(new Set(ids).size, ids.length, "catalog item IDs must be unique");
   assert.ok(ids.every((id) => typeof id === "string" && id.trim() !== ""));
 });
 
 test("every catalog item carries the fields the matcher and the client require", () => {
   for (const item of catalog.items) {
-    assert.equal(typeof item.description?.en, "string", `${item.id}: description.en`);
-    assert.ok(item.description.en.trim() !== "", `${item.id}: description.en must not be empty`);
+    if (item.mimeType === "image/svg+xml") {
+      assert.equal(typeof item.descriptionHe, "string", `${item.id}: Hebrew description`);
+      assert.ok(item.descriptionHe.trim() !== "", `${item.id}: descriptionHe must not be empty`);
+      const legacyMetadata = legacySemanticMetadata.find(({ id }) => id === item.id);
+      if (legacyMetadata) {
+        assert.deepEqual(item.description, legacyMetadata.description, `${item.id}: legacy descriptions`);
+        assert.deepEqual(item.semanticFeatures, legacyMetadata.semanticFeatures, `${item.id}: legacy features`);
+        assert.deepEqual(item.tags, legacyMetadata.tags, `${item.id}: legacy tags`);
+        assert.equal(typeof item.catalogDescription, "string", `${item.id}: incoming description`);
+        assert.ok(item.catalogDescription.trim() !== "", `${item.id}: incoming description must not be empty`);
+        assert.ok(Array.isArray(item.catalogTags) && item.catalogTags.length > 0);
+      } else {
+        assert.equal(typeof item.description, "string", `${item.id}: English description`);
+        assert.ok(item.description.trim() !== "", `${item.id}: description must not be empty`);
+        assert.ok(Array.isArray(item.tags) && item.tags.length > 0, `${item.id}: bilingual tags`);
+        assert.ok(
+          item.tags.every((tag) => typeof tag === "string" && tag.trim() !== ""),
+          `${item.id}: tags must contain non-empty strings`,
+        );
+      }
+      assert.equal(item.mimeType, "image/svg+xml", `${item.id}: original MIME type`);
+      assert.equal(item.mediaPath, item.suggestedClientPath, `${item.id}: client path`);
+      assert.ok(ALLOWED_PLAY_MODES.includes(item.recommendedPlayMode), `${item.id}: play mode`);
+      for (const fieldName of REQUIRED_NEW_SAFETY_FIELDS) {
+        assert.ok(Object.hasOwn(item, fieldName), `${item.id}: missing ${fieldName}`);
+      }
+      assert.equal(typeof item.requiresMedicalReview, "boolean", `${item.id}: requiresMedicalReview`);
+      assert.equal(typeof item.demoOnly, "boolean", `${item.id}: demoOnly`);
+      assert.equal(
+        typeof item.automaticClinicalSelectionAllowed,
+        "boolean",
+        `${item.id}: automaticClinicalSelectionAllowed`,
+      );
+      assert.equal(typeof item.clinicalDeploymentAllowed, "boolean", `${item.id}: clinicalDeploymentAllowed`);
+      assert.equal(typeof item.adultOnly, "boolean", `${item.id}: adultOnly`);
+      if (item.doNotMatch !== undefined) {
+        assert.ok(Array.isArray(item.doNotMatch), `${item.id}: doNotMatch must remain an array`);
+      }
+    } else {
+      assert.equal(typeof item.description?.en, "string", `${item.id}: description.en`);
+      assert.ok(item.description.en.trim() !== "", `${item.id}: description.en must not be empty`);
 
-    for (const featureName of ["action", "entities"]) {
-      const feature = item.semanticFeatures?.[featureName];
-      assert.equal(typeof feature, "string", `${item.id}: semanticFeatures.${featureName}`);
-      assert.ok(feature.trim() !== "", `${item.id}: semanticFeatures.${featureName} must not be empty`);
+      for (const featureName of ["action", "entities"]) {
+        const feature = item.semanticFeatures?.[featureName];
+        assert.equal(typeof feature, "string", `${item.id}: semanticFeatures.${featureName}`);
+        assert.ok(feature.trim() !== "", `${item.id}: semanticFeatures.${featureName} must not be empty`);
+      }
+
+      assert.ok(Array.isArray(item.tags?.en) && item.tags.en.length > 0, `${item.id}: tags.en`);
+      assert.ok(
+        item.tags.en.every((tag) => typeof tag === "string" && tag.trim() !== ""),
+        `${item.id}: tags.en must contain non-empty strings`,
+      );
     }
-
-    assert.ok(Array.isArray(item.tags?.en) && item.tags.en.length > 0, `${item.id}: tags.en`);
-    assert.ok(
-      item.tags.en.every((tag) => typeof tag === "string" && tag.trim() !== ""),
-      `${item.id}: tags.en must contain non-empty strings`,
-    );
 
     assert.ok(ALLOWED_MEDIA_TYPES.includes(item.mediaType), `${item.id}: mediaType`);
     assert.equal(typeof item.mediaPath, "string", `${item.id}: mediaPath`);
@@ -116,21 +178,27 @@ test("the AED locator remains a secured, approval-gated Israel-only link", () =>
 });
 
 test("every catalog media path resolves to an existing file", () => {
+  const missingPaths = [];
   for (const item of catalog.items) {
     if (item.mediaType === "link") {
       assert.ok(isValidHttpsUrl(item.mediaPath), `${item.id}: external locator must use HTTPS`);
       continue;
     }
     const filePath = resolveMediaFile(item.mediaPath);
-    assert.ok(fs.existsSync(filePath), `${item.id}: missing file ${item.mediaPath}`);
+    if (!fs.existsSync(filePath)) {
+      missingPaths.push(`${item.id}: ${item.mediaPath}`);
+      continue;
+    }
     assert.ok(fs.statSync(filePath).size > 0, `${item.id}: ${item.mediaPath} is empty`);
   }
+  assert.deepEqual(missingPaths, [], "catalog media files must exist");
 });
 
 test("every referenced SVG is a self-contained, renderable document", () => {
   for (const item of catalog.items) {
     if (item.mediaType === "link") continue;
     const filePath = resolveMediaFile(item.mediaPath);
+    if (!fs.existsSync(filePath)) continue;
     const contents = fs.readFileSync(filePath, "utf8");
 
     assert.match(contents, /^\s*(?:<\?xml[^>]*>\s*)?<svg\b/iu, `${item.id}: file must start with an svg root`);
@@ -143,6 +211,55 @@ test("every referenced SVG is a self-contained, renderable document", () => {
       `${item.id}: svg must not depend on remote resources or embedded fonts`,
     );
   }
+});
+
+test("available SVG timing matches the catalog-recommended play mode", () => {
+  for (const item of catalog.items) {
+    if (!ALLOWED_PLAY_MODES.includes(item.recommendedPlayMode)) continue;
+    const filePath = resolveMediaFile(item.mediaPath);
+    if (!fs.existsSync(filePath)) continue;
+
+    const contents = fs.readFileSync(filePath, "utf8");
+    const animationTags = [...contents.matchAll(/<(animate(?:Transform|Motion)?)\b([^>]*)>/giu)];
+    for (const [, tagName, attributes] of animationTags) {
+      if (item.recommendedPlayMode === "static") {
+        assert.match(
+          attributes,
+          /\bbegin\s*=\s*["']indefinite["']/u,
+          `${item.id}: ${tagName} must not start in static mode`,
+        );
+      } else if (item.recommendedPlayMode === "once") {
+        assert.doesNotMatch(
+          attributes,
+          /\brepeatCount\s*=\s*["']indefinite["']/u,
+          `${item.id}: ${tagName} must not loop in once mode`,
+        );
+      } else {
+        assert.match(
+          attributes,
+          /\brepeatCount\s*=\s*["']indefinite["']/u,
+          `${item.id}: ${tagName} must loop in loop mode`,
+        );
+      }
+    }
+  }
+});
+
+test("every animation file in the client media folder has a catalog entry", () => {
+  const animationFiles = fs
+    .readdirSync(ANIMATIONS_ROOT)
+    .filter((fileName) => fileName.toLowerCase().endsWith(".svg"))
+    .sort();
+  const catalogFiles = catalog.items
+    .filter((item) => item.mediaType === "animation")
+    .map((item) => path.basename(item.mediaPath))
+    .sort();
+
+  assert.deepEqual(
+    catalogFiles.filter((fileName) => animationFiles.includes(fileName)),
+    animationFiles,
+    "every deployed SVG animation must appear in the catalog",
+  );
 });
 
 test("the five demo animations are preserved unchanged", () => {
@@ -192,17 +309,25 @@ test("all 13 source animations are integrated with their medical review metadata
       sourceItem.medicalReviewStatus,
       `${item.id}: medical review status must be preserved`,
     );
-    assert.equal(item.animationStyle, sourceItem.animationStyle, `${item.id}: animation style`);
+    assert.equal(typeof item.animationStyle, "string", `${item.id}: animation style`);
+    assert.ok(item.animationStyle.trim() !== "", `${item.id}: animation style must not be empty`);
+    assert.equal(item.mimeType, "image/svg+xml", `${item.id}: original MIME type`);
     assert.equal(item.titleHe, sourceItem.titleHe, `${item.id}: Hebrew title`);
-
-    assert.ok(Array.isArray(item.tags.he) && item.tags.he.length > 0, `${item.id}: Hebrew tags`);
-    assert.ok(
-      item.tags.he.every((tag) => typeof tag === "string" && tag.trim() !== ""),
-      `${item.id}: Hebrew tags must contain non-empty strings`,
-    );
-    assert.equal(typeof item.description.he, "string", `${item.id}: Hebrew description`);
-    assert.ok(item.description.he.trim() !== "", `${item.id}: Hebrew description must not be empty`);
+    assert.ok(Array.isArray(item.catalogTags) && item.catalogTags.length > 0, `${item.id}: incoming tags`);
+    assert.equal(typeof item.catalogDescription, "string", `${item.id}: incoming description`);
+    assert.ok(item.catalogDescription.trim() !== "", `${item.id}: incoming description must not be empty`);
     assert.ok(ALLOWED_REVIEW_STATUSES.includes(item.medicalReviewStatus), `${item.id}: review status`);
+  }
+});
+
+test("the 13 original animation descriptions and semantic features are preserved", () => {
+  assert.equal(legacySemanticMetadata.length, 13);
+  for (const expected of legacySemanticMetadata) {
+    const item = getItem(expected.id);
+    assert.ok(item, `missing legacy animation: ${expected.id}`);
+    assert.deepEqual(item.description, expected.description, `${item.id}: bilingual description`);
+    assert.deepEqual(item.semanticFeatures, expected.semanticFeatures, `${item.id}: action, entities, and direction`);
+    assert.deepEqual(item.tags, expected.tags, `${item.id}: bilingual tags`);
   }
 });
 
@@ -213,11 +338,144 @@ test("items that require dispatcher approval are never demo or approved", () => 
   }
 });
 
-test("catalog contains the AED locator, five demo items, and 13 source animations", () => {
-  assert.equal(catalog.items.length, DEMO_MEDIA_IDS.length + sourceCatalog.length + 1);
+test("active catalog retains the AED locator, five demo items, and every available animation", () => {
+  assert.equal(catalog.items.length, 36);
+  assert.equal(catalog.items.filter((item) => item.mimeType === "image/svg+xml").length, 30);
 
   const catalogIds = new Set(catalog.items.map((item) => item.id));
+  assert.ok(catalogIds.has("aed-locator"));
+  for (const demoId of DEMO_MEDIA_IDS) {
+    assert.ok(catalogIds.has(demoId), `legacy demo not integrated: ${demoId}`);
+  }
   for (const sourceItem of sourceCatalog) {
     assert.ok(catalogIds.has(sourceItem.id), `source item not integrated: ${sourceItem.id}`);
+  }
+});
+
+test("missing-media entries retain their metadata only in the deferred catalog", () => {
+  const expectedDeferredIds = [
+    "choking-back-blows",
+    "encourage-cough",
+    "aed-pads",
+    "aed-clear",
+    "monitor-after-fainting",
+    "protect-head",
+    "move-to-shade",
+    "support-arm",
+    "cover-with-blanket",
+    "rinse-minor-wound",
+    "reassure-person",
+    "speakerphone",
+    "call-bystander",
+    "turn-on-lights",
+    "clear-path",
+  ];
+  const activeIds = new Set(catalog.items.map((item) => item.id));
+  const deferredIds = deferredCatalog.items.map((item) => item.id);
+
+  assert.equal(deferredCatalog.version, catalog.version);
+  assert.deepEqual(deferredIds, expectedDeferredIds);
+  assert.equal(deferredIds.length, new Set(deferredIds).size);
+  assert.equal(deferredIds.some((id) => activeIds.has(id)), false);
+  assert.equal(catalog.items.length + deferredCatalog.items.length, 51);
+
+  for (const item of deferredCatalog.items) {
+    assert.equal(activeIds.has(item.id), false, `${item.id}: must not be matchable`);
+    assert.equal(item.mediaType, "animation", `${item.id}: animation type`);
+    assert.equal(item.mimeType, "image/svg+xml", `${item.id}: original MIME type`);
+    assert.equal(fs.existsSync(resolveMediaFile(item.mediaPath)), false, `${item.id}: remains unavailable`);
+    assert.equal(item.requiresDispatcherApproval, true, `${item.id}: approval remains required`);
+    assert.equal(item.approved, false, `${item.id}: remains unapproved`);
+    assert.equal(item.demoOnly, true, `${item.id}: demo-only restriction remains`);
+    assert.equal(item.automaticClinicalSelectionAllowed, false, `${item.id}: no automatic clinical selection`);
+    assert.equal(item.clinicalDeploymentAllowed, false, `${item.id}: no clinical deployment`);
+    assert.ok(ALLOWED_REVIEW_STATUSES.includes(item.medicalReviewStatus), `${item.id}: review status`);
+    assert.equal(typeof item.requiresMedicalReview, "boolean", `${item.id}: review requirement`);
+    assert.equal(typeof item.adultOnly, "boolean", `${item.id}: adult-only restriction`);
+    assert.equal(typeof item.title, "string", `${item.id}: title`);
+    assert.equal(typeof item.titleHe, "string", `${item.id}: Hebrew title`);
+    assert.equal(typeof item.description, "string", `${item.id}: description`);
+    assert.equal(typeof item.descriptionHe, "string", `${item.id}: Hebrew description`);
+    assert.ok(Array.isArray(item.tags), `${item.id}: tags`);
+    assert.equal(typeof item.file, "string", `${item.id}: source file`);
+    assert.equal(typeof item.suggestedClientPath, "string", `${item.id}: suggested path`);
+    assert.equal(typeof item.mediaPath, "string", `${item.id}: active media path metadata`);
+    assert.equal(typeof item.mimeType, "string", `${item.id}: MIME type`);
+    assert.equal(typeof item.animationStyle, "string", `${item.id}: animation style`);
+  }
+});
+
+test("matcher input includes English and Hebrew catalog descriptions and tags", () => {
+  const cpr = getItem("cpr");
+  const features = getCatalogFeatures(cpr);
+
+  assert.match(features.description, /Two gloved hands/u);
+  assert.match(features.description, /Chest compressions/u);
+  assert.match(features.description, /עיסויי חזה/u);
+  assert.match(features.action, /Press straight down/u);
+  assert.match(features.entities, /training mannequin/u);
+  assert.match(features.direction, /move downward/u);
+  assert.match(features.description, /Related terms:/u);
+});
+
+test("matcher falls back when semanticFeatures are missing or empty", () => {
+  const features = getCatalogFeatures({
+    description: { en: "A person is waiting." },
+    title: "Wait for help",
+    tags: { en: ["dispatcher"], he: ["מוקדנית"] },
+    semanticFeatures: {
+      action: "",
+      entities: [],
+      direction: null,
+    },
+  });
+
+  assert.match(features.action, /Wait for help/u);
+  assert.match(features.entities, /dispatcher/u);
+  assert.match(features.entities, /מוקדנית/u);
+  assert.equal(Object.hasOwn(features, "direction"), false);
+});
+
+test("malformed catalog records are rejected individually", () => {
+  const cpr = getItem("cpr");
+  assert.equal(isValidCatalogItem(cpr), true);
+  assert.equal(isValidCatalogItem(null), false);
+  assert.equal(
+    getCatalogItemProblem({ ...cpr, mediaPath: "/media/../../outside.svg" }),
+    "invalid-media-path",
+  );
+  assert.equal(
+    isValidCatalogItem({ ...cpr, doNotMatch: "choking" }),
+    false,
+  );
+  assert.equal(
+    isValidCatalogItem({ ...cpr, doNotUseFor: "live emergencies" }),
+    false,
+  );
+  assert.equal(isCatalogMediaAvailable({ mediaType: "animation", mediaPath: "../secret.svg" }), false);
+  assert.deepEqual(getCatalogFeatures(null), { description: "" });
+});
+
+test("doNotMatch terms exclude broad or ambiguous choking instructions", () => {
+  const backBlows = deferredCatalog.items.find((item) => item.id === "choking-back-blows");
+  const abdominalThrusts = getItem("choking");
+
+  assert.equal(isExcludedByDoNotMatch(backBlows, "Should we use back blows for choking?"), true);
+  assert.equal(isExcludedByDoNotMatch(backBlows, "האם לבצע טפיחות במקרה של חנק?"), true);
+  assert.equal(isExcludedByDoNotMatch(abdominalThrusts, "A coughing person needs help."), true);
+  assert.equal(isExcludedByDoNotMatch(abdominalThrusts, "Use abdominal thrusts."), false);
+});
+
+test("matcher media availability follows the local file state", () => {
+  for (const item of catalog.items) {
+    if (item.mediaType === "link") {
+      assert.equal(isCatalogMediaAvailable(item), true, `${item.id}: valid external link`);
+      continue;
+    }
+    assert.equal(
+      isCatalogMediaAvailable(item),
+      fs.existsSync(resolveMediaFile(item.mediaPath)),
+      `${item.id}: matcher availability must match file presence`,
+    );
   }
 });

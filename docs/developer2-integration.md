@@ -36,8 +36,55 @@ these panels, and `/visual-demo` continues to use its standalone page.
 
 ## Production server services
 
-- `server/services/deepgramService.js` owns one multilingual Nova-3 WebSocket
-  per session and speaker. Its existing configuration is unchanged.
+- `server/services/deepgramService.js` manages one active Nova-3 WebSocket
+  per session and speaker. `DEEPGRAM_TRANSCRIPTION_LANGUAGE` defaults to
+  `multi` for automatic language detection and switching. Set it to a
+  language code such as `he` to use a fixed language for both speakers.
+  The service sends 16 kHz mono Linear16 PCM with `interim_results=true`,
+  `smart_format=true`, and `endpointing=10` by default. Set
+  `DEEPGRAM_ENDPOINTING_MS` to a positive safe integer in milliseconds
+  to change the silence threshold for new streams. Invalid values reject
+  stream startup. The request omits `punctuate` and `vad_events`. Smart
+  formatting handles punctuation. No separate VAD events are requested.
+  With a fixed language, that code is used if a result lacks language metadata.
+
+  The instruction bridge waits 300 ms after a dispatcher speech endpoint.
+  Further speech restarts the wait and adjacent final fragments are grouped
+  for analysis only. Live captions and translation retain their original events.
+  A Hebrew and English negation guard suppresses positive matches from
+  recognized negative phrases. This heuristic cannot detect omitted words
+  or guarantee correct interpretation. Explicit cancellation remains available.
+  The dispatcher receives scoped `citizen:transcription` notices for the
+  citizen's stream. Retry controls operate on the local speaker only.
+
+  The profile panel reads the language mode and allowed codes via
+  `transcription:settings`. Spoken languages are optional dispatcher hints.
+  A missing or empty list leaves detection automatic in multilingual mode.
+  Hints require `DEEPGRAM_LANGUAGE_HINTS_ENABLED=true` and take effect on
+  the next stream. The client shows the hints sent when the stream opens.
+  Reconnection notices use `transcription:connection`. The slow connection
+  warning indicates at least three queued 100 ms chunks in the browser.
+  It does not measure end-to-end latency.
+
+### Isolated endpointing comparison
+
+From the repository root run `node server/dev/compareEndpointing.js` to
+print the four synthetic scenarios without network requests. Record each
+phrase as raw mono 16 kHz signed 16-bit little-endian PCM (no WAV header)
+in a private folder outside Git. Pause briefly after "Do not" and "אל".
+Use the same recording for each setting. Only after approval for external
+processing and usage charges, run
+`node --env-file=server/.env server/dev/compareEndpointing.js --live <folder>`.
+This sends 12 test streams to Deepgram and passes results through the
+instruction analyzer and visual matcher. Use only staged speech without
+personal data. The benchmark never writes application settings.
+
+Compare first text and first final latency from the start of playback,
+word error rate (WER), fragment and endpoint counts, and visual matches.
+An instruction match on a negated phrase fails even if later cancelled.
+Positive examples should produce one open-door match. Inspect the results
+manually for missing negation even if no visual was triggered. These four
+cases are a smoke test, not a general accuracy estimate.
 - `server/services/languageService.js` stabilizes language from final results,
   supports dispatcher overrides, and assigns transcript IDs from one
   service-wide counter. Duplicate final delivery reuses the original ID.

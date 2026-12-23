@@ -142,6 +142,7 @@ export default function Developer2Preview() {
             onStopCPRAnimation={cprDemo.stopCPRAnimation}
           />
           <LanguageProfilePanel
+            socket={session.socket}
             speaker={speaker}
             profile={session.profile}
             languageState={session.languageStates}

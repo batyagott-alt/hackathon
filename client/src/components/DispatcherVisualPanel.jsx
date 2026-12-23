@@ -14,6 +14,7 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
     error,
     mode,
     notice,
+    heldCount,
     pendingAction,
     setVisualMode
   } = useCallVisuals({
@@ -54,6 +55,11 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
         </label>
       </div>
 
+      {heldCount > 0 && (
+        <p key={heldCount} className="call-visual-panel__status" role="alert">
+          Instruction held because negation was detected. Please repeat the intended instruction clearly.
+        </p>
+      )}
       <div className="dispatcher-visual-panel__screen" aria-live="polite">
         {displayedContent ? (
           <>
