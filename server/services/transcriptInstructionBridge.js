@@ -81,8 +81,8 @@ function createTranscriptInstructionBridge({
     if (!transcript.isFinal) return;
     if (previous && previous.transcript.transcriptId === transcript.transcriptId) return;
     release(sessionId, true);
-    if (!transcript.speechFinal) return enqueueTranscript(transcript);
-    const timer = setTimeout(() => release(sessionId), 300);
+    // Keep the last segment available for a separate, textless endpoint.
+    const timer = transcript.speechFinal ? setTimeout(() => release(sessionId), 300) : null;
     pending.set(sessionId, { transcript, timer });
   }
   const activeStreams = new Set();
@@ -205,8 +205,15 @@ function createTranscriptInstructionBridge({
   );
   const unsubscribeActivity = transcriptionService.on("transcript", event => {
     if (event.speaker === "dispatcher" && !event.isFinal && event.text?.trim()) {
-      pending.get(event.sessionId)?.timer.refresh();
+        pending.get(event.sessionId)?.timer?.refresh();
     }
+  });
+  const unsubscribeEndpoint = transcriptionService.on("speech:end", event => {
+    if (event.speaker !== "dispatcher") return;
+    const entry = pending.get(event.sessionId);
+    if (!entry || entry.timer || entry.transcript.streamId !== event.streamId) return;
+    entry.transcript = { ...entry.transcript, speechFinal: true };
+    entry.timer = setTimeout(() => release(event.sessionId), 300);
   });
   const unsubscribeStreamStarted = transcriptionService.on(
     "stream:started",
@@ -343,6 +350,7 @@ function createTranscriptInstructionBridge({
     pending.clear();
     unsubscribeTranscripts();
     unsubscribeActivity();
+    unsubscribeEndpoint();
     unsubscribeStreamStarted();
     unsubscribeStreamClosed();
     for (const [key] of streamWaiters) {

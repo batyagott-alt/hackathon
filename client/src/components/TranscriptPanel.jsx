@@ -16,23 +16,9 @@ function TranscriptCard({
   translationError,
   instructions,
   speaker,
-  onConfirmSpeech,
   onApproveInstruction,
   onCancelInstruction
 }) {
-  const [audioUrl, setAudioUrl] = useState('')
-  const audio = translation?.audio
-  const hasAudio = audio instanceof ArrayBuffer || ArrayBuffer.isView(audio)
-
-  useEffect(() => () => {
-    if (audioUrl) URL.revokeObjectURL(audioUrl)
-  }, [audioUrl])
-
-  function prepareAudio() {
-    if (!hasAudio) return
-    setAudioUrl(URL.createObjectURL(new Blob([audio], { type: 'audio/mpeg' })))
-  }
-
   const translationStatus = getTranslationDisplayStatus(
     item.routing,
     translation,
@@ -60,15 +46,6 @@ function TranscriptCard({
         <div className="translation-result">
           <span>Translation · {translation.targetLanguage}</span>
           <p dir="auto">{translation.translatedText}</p>
-          {speaker === 'dispatcher' && translation.requiresTtsConfirmation && (
-            <button
-              className="button button-secondary"
-              type="button"
-              onClick={() => onConfirmSpeech(translation.translationRequestKey)}
-            >
-              Confirm and prepare speech
-            </button>
-          )}
         </div>
       )}
       {instructions.map((instruction) => (
@@ -79,15 +56,23 @@ function TranscriptCard({
               : instruction.status === 'cancelled' ? 'Cancelled' : 'Active'}
           </span>
           <p dir="auto">{instruction.text}</p>
-          {speaker === 'dispatcher' && instruction.status === 'active' && (
+          {instruction.translatedText && instruction.translatedText !== instruction.text && (
+            <p dir="auto" lang={instruction.targetLanguage}>{instruction.translatedText}</p>
+          )}
+          {speaker === 'dispatcher' && instruction.translationFailed && (
+            <p role="alert">Instruction translation failed. Check the language and retry.</p>
+          )}
+          {speaker === 'dispatcher' && ['active', 'generating', 'ready', 'playing'].includes(instruction.status) && (
             <div className="instruction-actions">
+              {instruction.status !== 'playing' && (
               <button
                 className="button button-secondary"
                 type="button"
                 onClick={() => onApproveInstruction(instruction.instructionId)}
               >
-                Approve instruction audio
+                {instruction.translationFailed ? 'Retry and approve instruction audio' : 'Approve instruction audio'}
               </button>
+              )}
               <button
                 className="button button-quiet"
                 type="button"
@@ -99,14 +84,6 @@ function TranscriptCard({
           )}
         </div>
       ))}
-      {hasAudio && (
-        <div className="audio-result">
-          <button className="button button-secondary" type="button" onClick={prepareAudio}>
-            Prepare translated audio
-          </button>
-          {audioUrl && <audio controls src={audioUrl} />}
-        </div>
-      )}
     </article>
   )
 }
@@ -120,7 +97,6 @@ function TranscriptPanel({
   instructions,
   speaker,
   onClear,
-  onConfirmSpeech,
   onApproveInstruction,
   onCancelInstruction
 }) {
@@ -133,11 +109,10 @@ function TranscriptPanel({
   const instructionsByTranscript = useMemo(() => {
     const association = new Map()
     for (const instruction of instructions) {
-      for (const transcriptId of instruction.transcriptIds) {
-        const matching = association.get(transcriptId) || []
-        matching.push(instruction)
-        association.set(transcriptId, matching)
-      }
+      const transcriptId = instruction.transcriptIds.at(-1)
+      const matching = association.get(transcriptId) || []
+      matching.push(instruction)
+      association.set(transcriptId, matching)
     }
     return association
   }, [instructions])
@@ -193,7 +168,6 @@ function TranscriptPanel({
             translationError={translationErrors[item.transcriptId]}
             instructions={instructionsByTranscript.get(item.transcriptId) || []}
             speaker={speaker}
-            onConfirmSpeech={onConfirmSpeech}
             onApproveInstruction={onApproveInstruction}
             onCancelInstruction={onCancelInstruction}
           />

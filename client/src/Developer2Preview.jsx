@@ -126,7 +126,6 @@ export default function Developer2Preview() {
             instructions={session.instructions}
             speaker={speaker}
             onClear={session.clearTranscripts}
-            onConfirmSpeech={session.confirmSpeech}
             onApproveInstruction={session.approveInstruction}
             onCancelInstruction={session.cancelInstruction}
           />

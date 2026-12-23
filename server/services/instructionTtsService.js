@@ -1,6 +1,7 @@
 "use strict";
 
 const { languagesMatch, normalizeLanguageCode } = require("./languageService");
+const { translationService } = require("./translationService");
 const { createTtsService } = require("./ttsService");
 
 const MAX_TRANSCRIPTS_PER_SESSION = 200;
@@ -19,6 +20,9 @@ function validateIdentity(sessionId, instructionId) {
 function normalizeInstruction(instruction) {
   if (!instruction || typeof instruction !== "object" || Array.isArray(instruction)) {
     throw new TypeError("Instruction must be an object.");
+  }
+  if (instruction.speaker && instruction.speaker !== "dispatcher") {
+    throw new TypeError("Only dispatcher speech can supply an instruction.");
   }
   validateIdentity(instruction.sessionId, instruction.instructionId);
   if (!Array.isArray(instruction.transcriptIds)) {
@@ -63,7 +67,11 @@ function snapshot(record) {
   return {
     sessionId: record.sessionId,
     instructionId: record.instructionId,
+    speaker: "dispatcher",
     transcriptIds: [...record.transcriptIds],
+    translatedText: record.speechInput?.text || null,
+    targetLanguage: record.speechInput?.targetLanguage || null,
+    translationFailed: Boolean(record.translationFailed),
     text: record.text,
     replacesInstructionId: record.replacesInstructionId,
     status: record.status
@@ -75,6 +83,8 @@ function hasMeaningfulText(text) {
 }
 
 function createInstructionTtsService(options = {}) {
+  const translator = options.translationService || translationService;
+  const translationTimeoutMs = options.translationTimeoutMs ?? 12000;
   const speechService = options.ttsService || createTtsService(options);
   const instructionsBySession = new Map();
   const activeInstructionBySession = new Map();
@@ -132,13 +142,14 @@ function createInstructionTtsService(options = {}) {
   }
 
   function cancelGeneration(record) {
+    record.translationJob?.controller.abort();
     if (record.status !== "generating") {
       return false;
     }
     record.generationToken = null;
     record.generationPromise = null;
     return typeof speechService.cancelRequest === "function"
-      ? speechService.cancelRequest(record.sessionId, `instruction:${record.instructionId}`)
+      ? speechService.cancelRequest(record.sessionId, record.synthesisKey)
       : false;
   }
 
@@ -237,6 +248,8 @@ function createInstructionTtsService(options = {}) {
       speaker: transcript.speaker,
       text,
       language,
+      routeKey: transcript.routing?.translationRequestKey,
+      routeTarget: normalizeLanguageCode(transcript.routing?.translationTargetLanguage),
       translations: previous && previous.text === text ? previous.translations : new Map()
     });
     while (transcripts.size > MAX_TRANSCRIPTS_PER_SESSION) {
@@ -248,6 +261,7 @@ function createInstructionTtsService(options = {}) {
   function recordTranslation(translation) {
     if (
       !translation
+      || (translation.speaker && translation.speaker !== "dispatcher")
       || translation.status !== "translated"
       || typeof translation.sessionId !== "string"
       || typeof translation.transcriptId !== "string"
@@ -280,35 +294,86 @@ function createInstructionTtsService(options = {}) {
     return true;
   }
 
-  function resolveSpeechInput(sessionId, instruction, targetLanguage) {
-    const transcripts = getSessionTranscripts(sessionId);
-    if (!transcripts) return null;
-    for (const transcriptId of instruction.transcriptIds) {
-      const transcript = transcripts.get(transcriptId);
-      if (!transcript || transcript.text !== instruction.text || !transcript.language) {
-        continue;
-      }
-      if (languagesMatch(transcript.language, targetLanguage)) {
-        return {
-          text: transcript.text,
-          sourceLanguage: transcript.language,
-          targetLanguage,
-          translationVerified: false
-        };
-      }
-      const translatedText = transcript.translations.get(
-        JSON.stringify([transcript.language, targetLanguage])
-      );
-      if (hasMeaningfulText(translatedText)) {
-        return {
-          text: translatedText,
-          sourceLanguage: transcript.language,
-          targetLanguage,
-          translationVerified: true
-        };
-      }
+  function translationError() {
+    return Object.assign(new Error("Instruction translation failed. Check the language and retry approval."), {
+      code: "INSTRUCTION_TRANSLATION_FAILED"
+    });
+  }
+
+  function resolveSpeechInput(sessionId, record, targetLanguage) {
+    const sources = getSessionTranscripts(sessionId);
+    const parts = record.transcriptIds.map(id => sources?.get(id));
+    if (parts.some(part => !part || part.speaker !== "dispatcher")) throw translationError();
+    // Only the verbatim span accepted by the instruction analyzer may be spoken.
+    const spoken = parts.reduce((text, part) => {
+      const next = part.text.trim();
+      return text && !/^[,.;:!?]/.test(next) ? text + " " + next : text + next;
+    }, "");
+    if (!spoken.includes(record.text)) throw translationError();
+
+    const first = parts[0];
+    const sourceLanguage = parts.every(part => languagesMatch(part.language, first.language))
+      ? first.language : null; // Let the provider detect mixed or unknown source languages.
+    const input = { sourceLanguage, targetLanguage, translationVerified: false };
+    if (languagesMatch(sourceLanguage, targetLanguage)) return { ...input, text: record.text };
+
+    const fullCaption = parts.length === 1 && first.text === record.text;
+    const cached = fullCaption && first.translations.get(JSON.stringify([sourceLanguage, targetLanguage]));
+    if (cached) return { ...input, text: cached, translationVerified: true };
+
+    const key = JSON.stringify(["instruction", record.instructionId, sourceLanguage, targetLanguage]);
+    if (record.translationJob?.key === key) return record.translationJob.promise;
+    record.translationJob?.controller.abort();
+    const controller = new AbortController();
+    const job = { key, controller };
+    record.translationJob = job;
+    // Reuse an in-flight caption request only when it covers the entire instruction.
+    const sharedKey = fullCaption && first.routeTarget === targetLanguage && first.routeKey;
+    const request = {
+      sessionId, instructionId: record.instructionId, transcriptIds: [...record.transcriptIds],
+      speaker: "dispatcher", targetSpeaker: "citizen", sourceLanguage, targetLanguage,
+      originalText: record.text, translationRequestKey: sharedKey || key,
+      transcriptId: fullCaption ? first.transcriptId : null,
+      isFinal: true, speechFinal: true, semanticSentenceComplete: true,
+      signal: sharedKey ? undefined : controller.signal
+    };
+    const timer = setTimeout(() => controller.abort(), translationTimeoutMs);
+    const aborted = new Promise((_, reject) => {
+      controller.signal.addEventListener("abort", () => reject(translationError()), { once: true });
+    });
+    job.promise = Promise.race([aborted, Promise.resolve().then(() => {
+      controller.signal.throwIfAborted();
+      return translator.translate(request);
+    })]).then(result => {
+      if (result?.status !== "translated" || result.sessionId !== sessionId ||
+          result.originalText !== record.text || result.targetLanguage !== targetLanguage ||
+          (result.speaker && result.speaker !== "dispatcher") ||
+          (sourceLanguage && !languagesMatch(sourceLanguage, result.sourceLanguage)) ||
+          !hasMeaningfulText(result.translatedText)) throw translationError();
+      return { ...input, text: result.translatedText, translationVerified: true };
+    }).catch(() => {
+      if (record.translationJob === job) record.translationJob = null;
+      throw translationError();
+    }).finally(() => clearTimeout(timer));
+    return job.promise;
+  }
+
+  async function prepareTranslation(sessionId, instructionId, language) {
+    const record = getSessionInstructions(sessionId)?.get(instructionId);
+    const target = normalizeLanguageCode(language);
+    if (!record || !target || !isActive(sessionId, instructionId)) throw translationError();
+    const preview = { target };
+    record.preview = preview;
+    try {
+      const input = await resolveSpeechInput(sessionId, record, target);
+      if (record.preview !== preview || !isActive(sessionId, instructionId)) throw translationError();
+      record.speechInput = input;
+      record.translationFailed = false;
+      return snapshot(record);
+    } catch (error) {
+      if (record.preview === preview) record.translationFailed = true;
+      throw error;
     }
-    return null;
   }
 
   async function generateSpeech(sessionId, instructionId, requestedTargetLanguage) {
@@ -321,29 +386,40 @@ function createInstructionTtsService(options = {}) {
         instructionId
       };
     }
-    if (record.status === "generating") {
-      return record.generationPromise;
-    }
-    if (record.status === "ready" || record.status === "playing") {
-      return { status: record.status, sessionId, instructionId };
-    }
-
     const targetLanguage = normalizeLanguageCode(requestedTargetLanguage);
     if (!targetLanguage) {
       throw new TypeError("A valid instruction target language is required.");
     }
-    const speechInput = resolveSpeechInput(sessionId, record, targetLanguage);
-    if (!speechInput) {
-      return { status: "translation_pending", sessionId, instructionId, targetLanguage };
+    if (record.status === "playing") return snapshot(record);
+    if (record.status === "generating") {
+      if (record.speechTargetLanguage !== targetLanguage) throw translationError();
+      return record.generationPromise;
     }
-
+    if (record.status === "ready" && record.speechTargetLanguage === targetLanguage) {
+      return snapshot(record);
+    }
+    // An earlier preview must not overwrite approval in a different language.
+    if (record.preview && record.preview.target !== targetLanguage) {
+      record.preview = null;
+      record.translationJob?.controller.abort();
+      record.translationJob = null;
+    }
+    if (record.speechInput?.targetLanguage !== targetLanguage) record.speechInput = null;
+    if (record.speechTargetLanguage && record.speechTargetLanguage !== targetLanguage) {
+      record.audio = null;
+      record.synthesisAttempt = (record.synthesisAttempt || 0) + 1;
+    }
+    let speechInput;
     const generationToken = Symbol(instructionId);
     record.generationToken = generationToken;
     record.status = "generating";
-    record.speechSourceLanguage = speechInput.sourceLanguage;
     record.speechTargetLanguage = targetLanguage;
-    const requestKey = `instruction:${instructionId}`;
-    const generation = Promise.resolve().then(() => {
+    const requestKey = `instruction:${instructionId}` + (record.synthesisAttempt ? `:${record.synthesisAttempt}` : "");
+    record.synthesisKey = requestKey;
+    const generation = Promise.resolve().then(async () => {
+      if (record.generationToken !== generationToken) return { status: record.status, sessionId, instructionId };
+      const resolved = resolveSpeechInput(sessionId, record, targetLanguage);
+      speechInput = resolved instanceof Promise ? await resolved : resolved;
       const current = getSessionInstructions(sessionId)?.get(instructionId);
       if (
         current !== record
@@ -356,6 +432,9 @@ function createInstructionTtsService(options = {}) {
           instructionId
         };
       }
+      record.speechInput = speechInput;
+      record.translationFailed = false;
+      record.speechSourceLanguage = speechInput.sourceLanguage;
       return speechService.synthesize({
         sessionId,
         requestKey,
@@ -409,6 +488,7 @@ function createInstructionTtsService(options = {}) {
         };
       }
       record.status = "active";
+      record.translationFailed = error.code === "INSTRUCTION_TRANSLATION_FAILED";
       throw error;
     }).finally(() => {
       if (record.generationToken === generationToken) {
@@ -510,6 +590,7 @@ function createInstructionTtsService(options = {}) {
     isActive,
     recordTranscript,
     recordTranslation,
+    prepareTranslation,
     generateSpeech,
     takeAudioForPlayback,
     cancelInstruction,

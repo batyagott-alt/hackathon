@@ -188,7 +188,7 @@ test("handleTranscript ignores interim updates and does not store them", async (
 
 test("a split negation blocks a positive model match across endpoints in English and Hebrew", async t => {
   const { createSessionId } = await prepareTest(t);
-  const cases = [["en", "Do not...", "open the door"], ["he", "אל תעשה...", "עיסוי לב"], ["he", "אל", "תפתחי את הדלת"]];
+  const cases = [["en", "Do not", "open the door"], ["en", "Do not...", "open the door"], ["he", "אל תעשה...", "עיסוי לב"], ["he", "אל", "תפתחי את הדלת"]];
   mockAIResponses(t, cases.flatMap(([, , text]) => [
     { status: "INCOMPLETE", text: null }, { status: "MATCH", text }, { status: "MATCH", text }
   ]));

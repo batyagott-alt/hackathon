@@ -57,6 +57,53 @@ function createIo() {
   };
 }
 
+test("only approved grouped speech reaches the citizen once; fragment confirmation is rejected", async t => {
+  const sessionId = "grouped-approval";
+  const io = createIo();
+  const { createInstructionTtsService } = require("../services/instructionTtsService");
+  const calls = [];
+  const local = createInstructionTtsService({
+    translationService: { async translate(request) {
+      calls.push(request.originalText);
+      return { ...request, status: "translated", translatedText: "Kapıyı açın" };
+    } },
+    ttsService: { async synthesize(request) {
+      calls.push(request.translatedText);
+      return { audio: Buffer.from([1, 2]) };
+    }, cancelSession() {} }
+  });
+  for (const [name, fn] of Object.entries(local)) t.mock.method(instructionTtsService, name, fn);
+  t.mock.method(transcriptionService, "getSessionState", () => ({
+    speakers: { citizen: { communicationLanguage: "tr", communicationLanguageBasis: "manual_override" } }
+  }));
+  const join = (id, speaker) => {
+    const socket = createSocket(id, { sessionId, participantId: speaker, speaker });
+    registerTranscriptSocket(io, socket);
+    t.after(() => socket.disconnect());
+    return socket;
+  };
+  const dispatcher = join("d", "dispatcher");
+  const citizen = join("c", "citizen");
+  join("newest", "citizen");
+  const send = (socket, event, payload = {}) => new Promise(resolve =>
+    socket.trigger(event, { sessionId, instructionId: "i", ...payload }, resolve));
+  for (const text of ["Open", "the door"]) {
+    local.recordTranscript({ sessionId, speaker: "dispatcher", transcriptId: text, language: "en", text, isFinal: true });
+  }
+  publishInstruction(io, { sessionId, instructionId: "i", text: "Open the door", transcriptIds: ["Open", "the door"] });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ["Open the door"]);
+  assert.equal((await send(dispatcher, "tts:confirm", { confirmed: true, semanticSentenceComplete: true })).ok, false);
+  assert.equal((await send(citizen, "instruction:approve")).ok, false);
+  assert.equal(io.emitted.some(e => e.event.endsWith(":audio")), false);
+  const results = await Promise.all([1, 2].map(() => send(dispatcher, "instruction:approve")));
+  assert.ok(results.every(r => r.ok));
+  await send(dispatcher, "instruction:approve");
+  assert.deepEqual(calls, ["Open the door", "Kapıyı açın"]);
+  const audio = io.emitted.filter(e => e.event.endsWith(":audio"));
+  assert.deepEqual(audio.map(e => [e.room, e.event]), [["newest", "instruction:audio"]]);
+});
+
 test("citizen connection notices target only this room's dispatcher and current stream", async t => {
   const io = createIo();
   const events = new (require("node:events").EventEmitter)();

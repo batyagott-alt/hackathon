@@ -19,7 +19,7 @@ function CitizenCallScreen({
   isEnding,
   onEndCall
 }) {
-  const { transcripts, translations } = useTranscript({
+  const { transcripts, translations, instructions } = useTranscript({
     socket,
     sessionId: room?.sessionId,
     speaker: "citizen"
@@ -35,7 +35,11 @@ function CitizenCallScreen({
   const translation = latestDispatcherTranscript
     ? translations[latestDispatcherTranscript.transcriptId]
     : null;
-  const text = translation?.translatedText
+  const instruction = instructions.find(item =>
+    item.status !== "cancelled" && item.status !== "superseded" &&
+    item.transcriptIds?.at(-1) === latestDispatcherTranscript?.transcriptId
+  );
+  const text = instruction?.translatedText || instruction?.text || translation?.translatedText
     || latestDispatcherTranscript?.originalText
     || latestDispatcherTranscript?.text
     || "";

@@ -51,6 +51,133 @@ function recordSpokenText(service, value, language = "en") {
   });
 }
 
+function groupedService(translate, translationTimeoutMs = 1000) {
+  const translations = [];
+  const speech = [];
+  const service = createInstructionTtsService({
+    translationTimeoutMs,
+    translationService: {
+      async translate(request) {
+        translations.push(request);
+        const translatedText = await translate(request, translations.length);
+        return { ...request, status: "translated", translatedText };
+      }
+    },
+    ttsService: {
+      async synthesize(request) {
+        speech.push(request);
+        return { audio: Buffer.from([1]) };
+      },
+      cancelSession() {}
+    }
+  });
+  function register(sessionId, phrases = ["Open", "the door"], language = "en") {
+    const transcriptIds = phrases.map((text, index) => {
+      const transcriptId = "part-" + index;
+      service.recordTranscript({ sessionId, transcriptId, text, speaker: "dispatcher", language, isFinal: true });
+      return transcriptId;
+    });
+    service.registerInstruction({ sessionId, instructionId: "group", transcriptIds, text: phrases.join(" ") });
+  }
+  return { service, translations, speech, register };
+}
+
+test("delayed grouped English to Turkish translation is shared and approved audio is consumed once", async () => {
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const { service, translations, speech, register } = groupedService(() => waiting);
+  register("a");
+  const preview = service.prepareTranslation("a", "group", "tr");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(speech.length, 0);
+  const approvals = [1, 2].map(() => service.generateSpeech("a", "group", "tr"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(translations.length, 1);
+  assert.equal(translations[0].originalText, "Open the door");
+  assert.equal(translations[0].sourceLanguage, "en");
+  assert.equal(translations[0].targetLanguage, "tr");
+  assert.equal(speech.length, 0);
+  release("Kapıyı açın");
+  assert.equal((await preview).translatedText, "Kapıyı açın");
+  await Promise.all(approvals);
+  assert.equal(speech.length, 1);
+  assert.equal(speech[0].translatedText, "Kapıyı açın");
+  const audio = service.takeAudioForPlayback("a", "group");
+  assert.deepEqual(audio.transcriptIds, ["part-0", "part-1"]);
+  assert.equal(audio.sessionId, "a");
+  assert.equal(audio.speaker, "dispatcher");
+  assert.equal(audio.targetLanguage, "tr");
+  assert.equal((await service.generateSpeech("a", "group", "tr")).status, "playing");
+  assert.equal(service.takeAudioForPlayback("a", "group"), null);
+  assert.equal(speech.length, 1);
+});
+
+test("Hebrew and English groups with identical IDs stay isolated across concurrent sessions", async () => {
+  const { service, translations, speech, register } = groupedService(request =>
+    request.sourceLanguage === "he" ? "Open the door" : "Kapıyı açın");
+  register("a", ["תפתחי", "את הדלת"], "he");
+  register("b");
+  await Promise.all([service.generateSpeech("a", "group", "en"), service.generateSpeech("b", "group", "tr")]);
+  assert.deepEqual(translations.map(r => r.originalText), ["תפתחי את הדלת", "Open the door"]);
+  assert.equal(speech.find(r => r.sessionId === "b").translatedText, "Kapıyı açın");
+  assert.equal(speech.find(r => r.sessionId === "a").translatedText, "Open the door");
+});
+
+test("a delayed Turkish preview cannot overwrite approval in the original language", async () => {
+  const { service, register, speech } = groupedService(() => new Promise(() => {}));
+  register("a");
+  const preview = assert.rejects(service.prepareTranslation("a", "group", "tr"),
+    { code: "INSTRUCTION_TRANSLATION_FAILED" });
+  await new Promise(resolve => setImmediate(resolve));
+  await service.generateSpeech("a", "group", "en");
+  await preview;
+  assert.equal(speech.length, 1);
+  assert.equal(speech[0].translatedText, "Open the door");
+  assert.equal(service.getInstruction("a", "group").translationFailed, false);
+});
+
+test("timeout and failure are retryable and late translations cannot play", async () => {
+  let late;
+  const { service, register, speech, translations } = groupedService((request, attempt) => {
+    if (attempt === 1) return new Promise(resolve => { late = resolve; });
+    if (attempt === 2) throw new Error("offline");
+    return "Kapıyı açın";
+  }, 25);
+  register("a");
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(service.generateSpeech("a", "group", "tr"), { code: "INSTRUCTION_TRANSLATION_FAILED" });
+    assert.equal(service.getInstruction("a", "group").translationFailed, true);
+    assert.equal(speech.length, 0);
+  }
+  await service.generateSpeech("a", "group", "tr");
+  late("stale");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(translations.length, 3);
+  assert.equal(speech.length, 1);
+  assert.equal(speech[0].translatedText, "Kapıyı açın");
+});
+
+test("missing dispatcher sources, citizen sources and invented text cannot generate speech", async () => {
+  const { service, speech, translations } = groupedService(() => "unexpected");
+  const item = instruction("a", "one");
+  service.registerInstruction(item);
+  assert.equal(service.recordTranscript({ ...item, speaker: "citizen", transcriptId: "transcript-7", isFinal: true }), false);
+  await assert.rejects(service.generateSpeech("a", "one", "tr"));
+  recordSpokenText(service, { ...item, text: "Move" });
+  await assert.rejects(service.generateSpeech("a", "one", "tr"));
+  assert.equal(translations.length + speech.length, 0);
+});
+
+test("cancelling a grouped translation suppresses synthesis", async () => {
+  const { service, register, speech } = groupedService(() => new Promise(() => {}));
+  register("a");
+  const pending = service.generateSpeech("a", "group", "tr");
+  await new Promise(resolve => setImmediate(resolve));
+  service.cancelInstruction("a", "group");
+  assert.equal((await pending).status, "cancelled");
+  assert.equal(speech.length, 0);
+});
+
 test("instruction association preserves only Developer 3 transcriptIds", () => {
   const service = createInstructionTtsService({ ttsService: deferredSpeechService() });
   const payload = instruction("association-session", "instruction-a", ["transcript-7"]);
@@ -166,14 +293,17 @@ test("delayed cancellation of an older instruction cannot cancel a newer one", a
 
 test("instruction audio waits for a verified translation when languages differ", async () => {
   const speech = deferredSpeechService();
-  const service = createInstructionTtsService({ ttsService: speech });
+  const service = createInstructionTtsService({
+    ttsService: speech,
+    translationService: { async translate() { throw new Error("offline"); } }
+  });
   const item = instruction("translation-session", "translate", ["source-1"]);
   service.registerInstruction(item);
   recordSpokenText(service, item, "en");
 
-  assert.equal(
-    (await service.generateSpeech(item.sessionId, item.instructionId, "fr")).status,
-    "translation_pending"
+  await assert.rejects(
+    service.generateSpeech(item.sessionId, item.instructionId, "fr"),
+    { code: "INSTRUCTION_TRANSLATION_FAILED" }
   );
   assert.equal(speech.requests.length, 0);
   assert.equal(service.recordTranslation({

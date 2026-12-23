@@ -186,23 +186,6 @@ export function useTranscript({ socket, sessionId, speaker }) {
         return { ...current, translationErrors, error }
       })
     }
-    const handleSpeechAudio = (result) => {
-      if (!isForSession(result, sessionId) || !result?.transcriptId || !result.audio) return
-      updateSessionState((current) => {
-        const transcriptExists = current.transcripts.some(
-          (transcript) => transcript.isFinal && transcript.transcriptId === result.transcriptId
-        )
-        if (!transcriptExists) return current
-        const translations = putBoundedResult(
-          current.translations,
-          result.transcriptId,
-          { ...current.translations[result.transcriptId], audio: result.audio }
-        )
-        return translations === current.translations
-          ? current
-          : { ...current, translations }
-      })
-    }
     const handleInstruction = (instruction) => {
       if (
         !instruction?.instructionId
@@ -221,8 +204,12 @@ export function useTranscript({ socket, sessionId, speaker }) {
           }
         }
         const existing = current.instructions[index]
+        if (existing.status === 'cancelled' || existing.status === 'superseded') return current
         if (
           existing.status === instruction.status
+          && existing.translatedText === instruction.translatedText
+          && existing.targetLanguage === instruction.targetLanguage
+          && existing.translationFailed === instruction.translationFailed
           && existing.text === instruction.text
           && existing.replacesInstructionId === instruction.replacesInstructionId
           && existing.transcriptIds?.length === instruction.transcriptIds?.length
@@ -280,7 +267,6 @@ export function useTranscript({ socket, sessionId, speaker }) {
       ['language:update', handleLanguage],
       ['translation:update', handleTranslation],
       ['translation:error', handleTranslationError],
-      ['tts:audio', handleSpeechAudio],
       ['instruction:update', handleInstruction],
       ['instruction:audio', handleInstructionAudio],
       ['instruction:cancelled', handleInstructionCancelled],
@@ -314,16 +300,6 @@ export function useTranscript({ socket, sessionId, speaker }) {
       }
     })
   }, [socket, updateSessionState])
-
-  const confirmSpeech = useCallback((translationRequestKey) => {
-    if (speaker !== 'dispatcher') return
-    emitWithAcknowledgement('tts:confirm', {
-      sessionId,
-      translationRequestKey,
-      confirmed: true,
-      semanticSentenceComplete: true
-    }, 'Speech could not be confirmed.')
-  }, [emitWithAcknowledgement, sessionId, speaker])
 
   const approveInstruction = useCallback((instructionId) => {
     if (speaker !== 'dispatcher') return
@@ -373,7 +349,6 @@ export function useTranscript({ socket, sessionId, speaker }) {
     instructions: sessionState.instructions,
     error: sessionState.error,
     clearError,
-    confirmSpeech,
     approveInstruction,
     cancelInstruction,
     overrideLanguage,

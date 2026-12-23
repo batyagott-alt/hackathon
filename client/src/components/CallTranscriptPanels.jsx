@@ -53,7 +53,6 @@ function CallTranscriptPanels({ socket, sessionId, speaker }) {
         instructions={transcript.instructions}
         speaker={speaker}
         onClear={transcript.clearTranscripts}
-        onConfirmSpeech={transcript.confirmSpeech}
         onApproveInstruction={transcript.approveInstruction}
         onCancelInstruction={transcript.cancelInstruction}
       />

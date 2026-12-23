@@ -164,6 +164,7 @@ function createTranscriptionService(options = {}) {
 
       const stream = {
         id: crypto.randomUUID(),
+        providerEpoch: 0,
         key,
         sessionId,
         speaker,
@@ -185,6 +186,8 @@ function createTranscriptionService(options = {}) {
         provider.createTranscriptionConnection(sessionId, speaker, {
         onConnectionState(details) {
           if (streams.get(key) === stream && !stream.closing) {
+            // Provider audio timestamps restart at zero on a new socket.
+            if (details.state === "reconnecting") stream.providerEpoch++;
             events.emit("stream:connection", { sessionId, speaker, streamId: stream.id, ...details });
           }
         },
@@ -196,7 +199,7 @@ function createTranscriptionService(options = {}) {
           const languageResult = languageService.updateTranscription(
             sessionId,
             speaker,
-            { ...result, streamId: stream.id }
+            { ...result, streamId: stream.id, providerEpoch: stream.providerEpoch }
           );
           const meaningful = isMeaningfulTranscript(result.text);
           if (languageResult.duplicate || !meaningful) {

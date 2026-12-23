@@ -442,6 +442,11 @@ function createTranscriptionConnection(
   };
 
   connection.listeners.error = (error) => {
+    const status = /^Unexpected server response: (\d{3})$/.exec(error.message)?.[1];
+    if (status) {
+      error.code = `DEEPGRAM_HTTP_${status}`;
+      console.warn("Deepgram handshake rejected", { speaker, status });
+    }
     if (["ECONNRESET", "ETIMEDOUT", "EPIPE"].includes(error.code) && !connection.closing && retries < 3) {
       retryReset = true;
       return;
