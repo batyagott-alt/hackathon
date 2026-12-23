@@ -560,6 +560,97 @@ test("late match results for a replaced instruction are discarded", async () => 
   );
 });
 
+test("explicit cancellation clears a pending or displayed visual on both screens", async () => {
+  for (const displayBeforeCancellation of [false, true]) {
+    const harness = createCoordinatorHarness({
+      results: [
+        matchResult("instruction-to-cancel"),
+        {
+          sessionId: "session-a",
+          status: "CANCELLED",
+          instructionId: "instruction-to-cancel"
+        }
+      ]
+    });
+    const { coordinator, emissions } = harness;
+    await coordinator.processTranscript({
+      sessionId: "session-a",
+      speaker: "dispatcher"
+    });
+    if (displayBeforeCancellation) {
+      await coordinator.approve("session-a", "instruction-to-cancel");
+    }
+
+    const result = await coordinator.processTranscript({
+      sessionId: "session-a",
+      speaker: "dispatcher"
+    });
+    assert.equal(result.status, "CANCELLED");
+    assert.deepEqual(
+      emissions
+        .filter(({ event }) => event === "visual:clear")
+        .map(({ role, payload }) => ({
+          role,
+          instructionId: payload.instructionId
+        })),
+      [
+        { role: "citizen", instructionId: "instruction-to-cancel" },
+        { role: "dispatcher", instructionId: "instruction-to-cancel" }
+      ]
+    );
+    await assert.rejects(
+      coordinator.approve("session-a", "instruction-to-cancel"),
+      { code: "VISUAL_APPROVAL_NOT_AVAILABLE" }
+    );
+  }
+});
+
+test("late visual match results cannot reappear after explicit cancellation", async () => {
+  const pendingMatch = createDeferred();
+  const matchStarted = createDeferred();
+  const harness = createCoordinatorHarness({
+    results: [
+      matchResult("instruction-to-cancel"),
+      {
+        sessionId: "session-a",
+        status: "CANCELLED",
+        instructionId: "instruction-to-cancel"
+      }
+    ],
+    matcher() {
+      matchStarted.resolve();
+      return pendingMatch.promise;
+    }
+  });
+  const { coordinator, emissions } = harness;
+  const matching = coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  await matchStarted.promise;
+
+  await coordinator.processTranscript({
+    sessionId: "session-a",
+    speaker: "dispatcher"
+  });
+  pendingMatch.resolve(createMatch("session-a", "instruction-to-cancel"));
+
+  const result = await matching;
+  assert.equal(result.visualStatus, "stale");
+  assert.equal(
+    emissions.some(({ event }) =>
+      ["visual:proposal", "visual:display"].includes(event)
+    ),
+    false
+  );
+  assert.deepEqual(
+    emissions
+      .filter(({ event }) => event === "visual:clear")
+      .map(({ role }) => role),
+    ["citizen", "dispatcher"]
+  );
+});
+
 test("room cleanup invalidates an in-flight match and clears transcript state", async () => {
   const pendingMatch = createDeferred();
   const matchStarted = createDeferred();

@@ -12,6 +12,7 @@ const {
 
 const catalog = require("../data/mediaCatalog.json");
 const sourceCatalog = require("../data/animationCatalog.source.json");
+const deferredCatalog = require("../data/deferredMediaCatalog.json");
 const legacySemanticMetadata = require("./fixtures/legacyAnimationSemanticMetadata.json");
 
 const SERVER_ROOT = path.resolve(__dirname, "..");
@@ -65,7 +66,7 @@ test("catalog keeps its versioned items array and unique identifiers", () => {
   assert.ok(Array.isArray(catalog.items));
 
   const ids = catalog.items.map((item) => item.id);
-  assert.equal(ids.length, 51);
+  assert.equal(ids.length, 36);
   assert.equal(new Set(ids).size, ids.length, "catalog item IDs must be unique");
   assert.ok(ids.every((id) => typeof id === "string" && id.trim() !== ""));
 });
@@ -337,9 +338,9 @@ test("items that require dispatcher approval are never demo or approved", () => 
   }
 });
 
-test("catalog contains the AED locator, five demo items, and all 45 new records", () => {
-  assert.equal(catalog.items.length, 51);
-  assert.equal(catalog.items.filter((item) => item.mimeType === "image/svg+xml").length, 45);
+test("active catalog retains the AED locator, five demo items, and every available animation", () => {
+  assert.equal(catalog.items.length, 36);
+  assert.equal(catalog.items.filter((item) => item.mimeType === "image/svg+xml").length, 30);
 
   const catalogIds = new Set(catalog.items.map((item) => item.id));
   assert.ok(catalogIds.has("aed-locator"));
@@ -348,6 +349,59 @@ test("catalog contains the AED locator, five demo items, and all 45 new records"
   }
   for (const sourceItem of sourceCatalog) {
     assert.ok(catalogIds.has(sourceItem.id), `source item not integrated: ${sourceItem.id}`);
+  }
+});
+
+test("missing-media entries retain their metadata only in the deferred catalog", () => {
+  const expectedDeferredIds = [
+    "choking-back-blows",
+    "encourage-cough",
+    "aed-pads",
+    "aed-clear",
+    "monitor-after-fainting",
+    "protect-head",
+    "move-to-shade",
+    "support-arm",
+    "cover-with-blanket",
+    "rinse-minor-wound",
+    "reassure-person",
+    "speakerphone",
+    "call-bystander",
+    "turn-on-lights",
+    "clear-path",
+  ];
+  const activeIds = new Set(catalog.items.map((item) => item.id));
+  const deferredIds = deferredCatalog.items.map((item) => item.id);
+
+  assert.equal(deferredCatalog.version, catalog.version);
+  assert.deepEqual(deferredIds, expectedDeferredIds);
+  assert.equal(deferredIds.length, new Set(deferredIds).size);
+  assert.equal(deferredIds.some((id) => activeIds.has(id)), false);
+  assert.equal(catalog.items.length + deferredCatalog.items.length, 51);
+
+  for (const item of deferredCatalog.items) {
+    assert.equal(activeIds.has(item.id), false, `${item.id}: must not be matchable`);
+    assert.equal(item.mediaType, "animation", `${item.id}: animation type`);
+    assert.equal(item.mimeType, "image/svg+xml", `${item.id}: original MIME type`);
+    assert.equal(fs.existsSync(resolveMediaFile(item.mediaPath)), false, `${item.id}: remains unavailable`);
+    assert.equal(item.requiresDispatcherApproval, true, `${item.id}: approval remains required`);
+    assert.equal(item.approved, false, `${item.id}: remains unapproved`);
+    assert.equal(item.demoOnly, true, `${item.id}: demo-only restriction remains`);
+    assert.equal(item.automaticClinicalSelectionAllowed, false, `${item.id}: no automatic clinical selection`);
+    assert.equal(item.clinicalDeploymentAllowed, false, `${item.id}: no clinical deployment`);
+    assert.ok(ALLOWED_REVIEW_STATUSES.includes(item.medicalReviewStatus), `${item.id}: review status`);
+    assert.equal(typeof item.requiresMedicalReview, "boolean", `${item.id}: review requirement`);
+    assert.equal(typeof item.adultOnly, "boolean", `${item.id}: adult-only restriction`);
+    assert.equal(typeof item.title, "string", `${item.id}: title`);
+    assert.equal(typeof item.titleHe, "string", `${item.id}: Hebrew title`);
+    assert.equal(typeof item.description, "string", `${item.id}: description`);
+    assert.equal(typeof item.descriptionHe, "string", `${item.id}: Hebrew description`);
+    assert.ok(Array.isArray(item.tags), `${item.id}: tags`);
+    assert.equal(typeof item.file, "string", `${item.id}: source file`);
+    assert.equal(typeof item.suggestedClientPath, "string", `${item.id}: suggested path`);
+    assert.equal(typeof item.mediaPath, "string", `${item.id}: active media path metadata`);
+    assert.equal(typeof item.mimeType, "string", `${item.id}: MIME type`);
+    assert.equal(typeof item.animationStyle, "string", `${item.id}: animation style`);
   }
 });
 
@@ -403,7 +457,7 @@ test("malformed catalog records are rejected individually", () => {
 });
 
 test("doNotMatch terms exclude broad or ambiguous choking instructions", () => {
-  const backBlows = getItem("choking-back-blows");
+  const backBlows = deferredCatalog.items.find((item) => item.id === "choking-back-blows");
   const abdominalThrusts = getItem("choking");
 
   assert.equal(isExcludedByDoNotMatch(backBlows, "Should we use back blows for choking?"), true);

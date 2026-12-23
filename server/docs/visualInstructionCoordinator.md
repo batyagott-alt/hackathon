@@ -60,6 +60,10 @@ logs their IDs. It refreshes its asynchronous media snapshot at most one second
 after a change, rather than synchronously probing every media file on each
 match. Catalog `doNotMatch` phrases exclude a candidate before ranking;
 ambiguous remaining candidates still fail closed at the configured margin.
+Catalog records whose media files are missing are retained in
+`server/data/deferredMediaCatalog.json` for metadata preservation, but only
+`server/data/mediaCatalog.json` is loaded by the matcher. Re-add deferred items
+only after their local media files are present and catalog integrity checks pass.
 Items marked `demoOnly` are not indexed unless
 `VISUAL_PROTOTYPE_DEMO_MODE=true`. Animation `recommendedPlayMode` metadata is
 preserved through the visual payload; SVG assets retain their native playback
