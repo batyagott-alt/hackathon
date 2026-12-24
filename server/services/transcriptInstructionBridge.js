@@ -1,6 +1,13 @@
 "use strict";
 
 const { instructionTtsService } = require("./instructionTtsService");
+const providerTiming = Symbol.for("liveaid.transcription.providerTiming");
+// Match transcriptHandler's grounding budget for a complete utterance.
+// Bound both many short finals and a single large one before analysis.
+const MAX_PENDING_SEGMENTS = 24;
+const MAX_PENDING_CHARACTERS = 3200;
+// Only a standalone English prohibition, not conversation such as "I don't".
+const unfinishedProhibition = /^(?:(?:please|kindly),?\s+)?(?:don['’]?t|do\s+not)[.,!…]*$/iu;
 
 function streamKey(sessionId, speaker) {
   return JSON.stringify([sessionId, speaker]);
@@ -65,25 +72,102 @@ function createTranscriptInstructionBridge({
   // Only instruction analysis waits. Subscribers for captions and translation
   // receive the original events immediately, with their original boundaries.
   const pending = new Map();
-  function release(sessionId, continued = false) {
-    const entry = pending.get(sessionId);
-    if (!entry) return;
-    clearTimeout(entry.timer);
+  const aggregationMs = 300;
+  function sameSource(entry, event) {
+    return entry.last.streamId === event.streamId &&
+      entry.last[providerTiming]?.providerEpoch === event[providerTiming]?.providerEpoch;
+  }
+  function discardPending(sessionId) {
+    clearTimeout(pending.get(sessionId)?.timer);
     pending.delete(sessionId);
-    enqueueTranscript(continued ? { ...entry.transcript, speechFinal: false } : entry.transcript);
+  }
+  function release(sessionId) {
+    const entry = pending.get(sessionId);
+    if (!entry?.confirmed || entry.unresolved) return;
+    discardPending(sessionId);
+    if (entry.interrupted) return;
+    // Keep partial segments out of the session-wide analysis buffer until
+    // the provider confirms a boundary within this stream and epoch.
+    for (const segment of entry.segments) {
+      const final = segment === entry.last;
+      // Ignore endpoint punctuation only on the analysis copy. Keep the
+      // original caption, private timing metadata and source IDs intact.
+      const text = !final && unfinishedProhibition.test(segment.text.trim())
+        ? segment.text.trim().replace(/[.,!…]+$/u, "") : segment.text;
+      enqueueTranscript({ ...segment, text, speechFinal: final }, final ? entry.hold : undefined);
+    }
+  }
+
+  function scheduleRelease(entry) {
+    clearTimeout(entry.timer);
+    if (entry.confirmed && !entry.unresolved) {
+      entry.timer = setTimeout(() => release(entry.last.sessionId), aggregationMs);
+    }
+  }
+
+  async function notifyOverflow(sessionId, entry) {
+    try {
+      const sockets = await io.in(sessionId).fetchSockets();
+      if (pending.get(sessionId) !== entry) return;
+      for (const socket of sockets) {
+        const participant = socket.data?.participant;
+        if (participant?.sessionId === sessionId && participant.role === "dispatcher") {
+          socket.emit("transcript:error", {
+            sessionId,
+            code: "INSTRUCTION_ANALYSIS_INCOMPLETE",
+            message: "Could not confirm the instruction. Please pause, then repeat the instruction."
+          });
+        }
+      }
+    } catch (error) {
+      report(error, { sessionId, phase: "notify-transcript-overflow" });
+    }
   }
 
   function receiveTranscript(transcript) {
     if (!transcript || disposed || endingSessions.has(transcript.sessionId)) return;
     if (transcript.speaker !== "dispatcher") return enqueueTranscript(transcript);
     const { sessionId } = transcript;
-    const previous = pending.get(sessionId);
     if (!transcript.isFinal) return;
-    if (previous && previous.transcript.transcriptId === transcript.transcriptId) return;
-    release(sessionId, true);
-    if (!transcript.speechFinal) return enqueueTranscript(transcript);
-    const timer = setTimeout(() => release(sessionId), 300);
-    pending.set(sessionId, { transcript, timer });
+    let entry = pending.get(sessionId);
+    if (transcript.speechFinal == null && !entry) return enqueueTranscript(transcript);
+    if (entry && !sameSource(entry, transcript)) {
+      // A change during aggregation can split a prohibition even when the
+      // first segment carried an endpoint. Keep both sides as captions only.
+      discardPending(sessionId);
+      report(new Error("Interrupted speech retained as captions only."), {
+        sessionId, transcriptId: entry.last.transcriptId, phase: "provider-change"
+      });
+      entry = { segments: [], interrupted: true };
+    }
+    entry ??= { segments: [], characters: 0 };
+    if (entry.last && entry.last.transcriptId === transcript.transcriptId) return;
+    entry.unresolved = false;
+    if (!entry.interrupted) {
+      const size = entry.characters + transcript.text.length + (entry.segments.length ? 1 : 0);
+      if (entry.segments.length >= MAX_PENDING_SEGMENTS || size > MAX_PENDING_CHARACTERS) {
+        // History already received the finals. Never analyze a truncated prefix
+        // or a suffix that may have lost its negation. Wait for a real boundary.
+        entry.segments.length = 0;
+        entry.interrupted = true;
+        void notifyOverflow(sessionId, entry);
+      } else {
+        entry.characters = size;
+        if (unfinishedProhibition.test(transcript.text.trim())) {
+          entry.unresolved = true;
+          entry.hold = instructionCoordinator.holdSplitNegation?.(sessionId);
+        }
+        entry.segments.push(transcript);
+      }
+    }
+    // Even the last overflowing segment may contain arbitrarily large text.
+    entry.last = entry.interrupted ? {
+      sessionId, streamId: transcript.streamId, transcriptId: transcript.transcriptId,
+      [providerTiming]: transcript[providerTiming]
+    } : transcript;
+    entry.confirmed = transcript.speechFinal === true;
+    pending.set(sessionId, entry);
+    scheduleRelease(entry);
   }
   const activeStreams = new Set();
   const streamWaiters = new Map();
@@ -148,7 +232,7 @@ function createTranscriptInstructionBridge({
     }
   }
 
-  function enqueueTranscript(transcript) {
+  function enqueueTranscript(transcript, hold) {
     if (
       disposed ||
       !transcript ||
@@ -170,7 +254,7 @@ function createTranscriptInstructionBridge({
         if (disposed || endingSessions.has(sessionId)) {
           return null;
         }
-        return instructionCoordinator.processTranscript(transcript);
+        return instructionCoordinator.processTranscript(transcript, hold);
       })
       .catch((error) => {
         report(error, {
@@ -207,8 +291,23 @@ function createTranscriptInstructionBridge({
   );
   const unsubscribeActivity = transcriptionService.on("transcript", event => {
     if (event.speaker === "dispatcher" && !event.isFinal && event.text?.trim()) {
-      pending.get(event.sessionId)?.timer.refresh();
+      const entry = pending.get(event.sessionId);
+      if (entry && sameSource(entry, event)) scheduleRelease(entry);
     }
+  });
+  const unsubscribeEndpoint = transcriptionService.on("speech:end", event => {
+    if (event.speaker !== "dispatcher") return;
+    const entry = pending.get(event.sessionId);
+    if (!entry || entry.confirmed || !sameSource(entry, event)) return;
+    const last = entry.last[providerTiming];
+    const start = event[providerTiming]?.start;
+    // Only contiguous provider audio positions identify the final segment.
+    // Wall-clock arrival order cannot disambiguate a delayed empty result.
+    if (!Number.isFinite(start) || !Number.isFinite(last?.start) ||
+        !Number.isFinite(last.duration) || last.duration <= 0 ||
+        Math.abs(start - (last.start + last.duration)) > 0.000001) return;
+    entry.confirmed = true;
+    scheduleRelease(entry);
   });
   const unsubscribeStreamStarted = transcriptionService.on(
     "stream:started",
@@ -234,7 +333,8 @@ function createTranscriptInstructionBridge({
     }
 
     const tasks = sessionTasks.get(sessionId);
-    if (pending.has(sessionId)) {
+    const entry = pending.get(sessionId);
+    if (entry?.confirmed && !entry.unresolved) {
       release(sessionId);
       return flushSession(sessionId, timeoutMs);
     }
@@ -302,6 +402,7 @@ function createTranscriptInstructionBridge({
     }
 
     endingSessions.add(sessionId);
+    discardPending(sessionId);
     let closeTask;
     try {
       const beginEnding =
@@ -351,8 +452,7 @@ function createTranscriptInstructionBridge({
   }
 
   async function closeCoordinatorSession(sessionId, reason = "session-cleaned") {
-    clearTimeout(pending.get(sessionId)?.timer);
-    pending.delete(sessionId);
+    discardPending(sessionId);
     if (endingSessions.has(sessionId)) {
       return;
     }
@@ -373,6 +473,7 @@ function createTranscriptInstructionBridge({
     pending.clear();
     unsubscribeTranscripts();
     unsubscribeActivity();
+    unsubscribeEndpoint();
     unsubscribeStreamStarted();
     unsubscribeStreamClosed();
     for (const [key] of streamWaiters) {

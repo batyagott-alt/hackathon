@@ -88,6 +88,7 @@ function createInstructionCoordinator({
       session = {
         mode: "controlled",
         activeInstructionId: null,
+        negationHold: null,
         instructionText: "",
         lifecycleRevision: 0,
         aiErrorId: null,
@@ -246,6 +247,23 @@ function createInstructionCoordinator({
     );
   }
 
+  // An opaque per-prefix token keeps a delayed resolution from releasing a
+  // newer hold. It is never included in a transcript or socket payload.
+  function holdSplitNegation(sessionId) {
+    const session = getSession(sessionId);
+    const hold = { instructionId: session.activeInstructionId };
+    session.negationHold = hold;
+    return hold;
+  }
+
+  function displayCandidate(sessionId, session, candidate) {
+    return notify(sessionId, "citizen", "visual:display", candidate, {
+      shouldDeliver: () => sessions.get(sessionId) === session &&
+        session.candidate === candidate && session.matchStatus === "displayed" &&
+        !session.negationHold
+    });
+  }
+
   async function publishCandidate(sessionId, session) {
     const candidate = session.candidate;
     if (!candidate || candidate.instructionId !== session.activeInstructionId) {
@@ -254,11 +272,12 @@ function createInstructionCoordinator({
 
     if (
       session.mode === "automatic" &&
+      !session.negationHold &&
       !candidate.requiresDispatcherApproval
     ) {
       session.matchStatus = "displayed";
       await notify(sessionId, "dispatcher", "visual:proposal", candidate);
-      await notify(sessionId, "citizen", "visual:display", candidate);
+      await displayCandidate(sessionId, session, candidate);
       return;
     }
 
@@ -266,7 +285,7 @@ function createInstructionCoordinator({
     await notify(sessionId, "dispatcher", "visual:proposal", candidate);
   }
 
-  async function processTranscript(transcript) {
+  async function processTranscript(transcript, resolvingHold) {
     assertSessionId(transcript && transcript.sessionId);
     assertSessionCanReceiveTranscript(transcript.sessionId);
 
@@ -274,11 +293,16 @@ function createInstructionCoordinator({
     const session = getSession(sessionId);
     const lifecycleRevision = session.lifecycleRevision;
     const previousErrorId = session.aiErrorId;
+    const holdAtStart = session.negationHold;
+    if (resolvingHold && resolvingHold !== holdAtStart) {
+      return { sessionId, status: "STALE" };
+    }
     let result;
     try {
       result = await handleTranscript(transcript);
     } catch (error) {
       if (
+        (resolvingHold && resolvingHold !== session.negationHold) ||
         sessions.get(sessionId) !== session ||
         session.lifecycleRevision !== lifecycleRevision ||
         getRoomStatus(sessionId) !== "active"
@@ -324,7 +348,8 @@ function createInstructionCoordinator({
       return { sessionId, status: "STALE" };
     }
 
-    if (getRoomStatus(sessionId) !== "active") {
+    if (getRoomStatus(sessionId) !== "active" ||
+        (resolvingHold && resolvingHold !== session.negationHold)) {
       return { sessionId, status: "STALE" };
     }
 
@@ -359,6 +384,18 @@ function createInstructionCoordinator({
       });
     }
 
+    // The handler converts a grounded targeted NO_MATCH into CANCELLED.
+    // Only the associated validated unrelated prohibition may unlock this ID.
+    if (resolvingHold && resolvingHold.instructionId === session.activeInstructionId &&
+        result.sessionId === sessionId && validatedAnalysis.has(result) &&
+        result.status === "NO_MATCH" && result.reason === "NEGATED_SOURCE") {
+      session.negationHold = null;
+      if (session.mode === "automatic" && session.matchStatus === "pending" &&
+          session.candidate?.requiresDispatcherApproval === false) {
+        await publishCandidate(sessionId, session);
+      }
+    }
+
     if (result.status === "CANCELLED") {
       const cancelledId = result.instructionId;
       if (typeof cancelledId !== "string" || cancelledId.trim() === "") {
@@ -369,6 +406,7 @@ function createInstructionCoordinator({
       }
 
       session.matchRevision += 1;
+      if (session.negationHold === holdAtStart) session.negationHold = null;
       session.activeInstructionId = null;
       session.instructionText = "";
       session.matchStatus = "idle";
@@ -405,6 +443,12 @@ function createInstructionCoordinator({
       }
     } else {
       const previousInstructionId = session.activeInstructionId;
+      if (session.negationHold === holdAtStart) {
+        session.negationHold = null;
+      } else if (session.negationHold) {
+        // The preceding instruction finished analysis after the prefix arrived.
+        session.negationHold.instructionId = result.instructionId;
+      }
       session.matchRevision += 1;
       session.activeInstructionId = result.instructionId;
       session.instructionText = result.text;
@@ -548,6 +592,10 @@ function createInstructionCoordinator({
     }
 
     const session = getSession(sessionId);
+    if (mode === "automatic" && session.negationHold && session.activeInstructionId) {
+      throw Object.assign(new Error("Resolve the pending prohibition before automatic display."),
+        { code: "VISUAL_APPROVAL_NOT_AVAILABLE" });
+    }
     if (
       mode === "automatic" &&
       MEDICAL_PROTOTYPE_REVIEW_STATUSES.has(
@@ -593,6 +641,7 @@ function createInstructionCoordinator({
       (session.mode !== "controlled" &&
         session.candidate?.requiresDispatcherApproval !== true) ||
       session.activeInstructionId !== instructionId ||
+      session.negationHold ||
       session.matchStatus !== "pending" ||
       !session.candidate
     ) {
@@ -621,7 +670,7 @@ function createInstructionCoordinator({
         });
       }
     }
-    await notify(sessionId, "citizen", "visual:display", session.candidate);
+    await displayCandidate(sessionId, session, session.candidate);
     return { sessionId, instructionId, status: "displayed" };
   }
 
@@ -777,6 +826,7 @@ function createInstructionCoordinator({
     disconnectSession,
     getMode,
     getCPRMonitorState,
+    holdSplitNegation,
     processTranscript,
     resetCPRMonitorTimer,
     setInstructionResultHandler,

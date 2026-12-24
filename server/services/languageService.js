@@ -649,6 +649,7 @@ function createLanguageService(options = {}) {
       ? JSON.stringify([
         speaker,
         streamId,
+        transcription.providerEpoch ?? 0,
         transcription.start,
         transcription.duration,
         originalText

@@ -7,6 +7,14 @@ const { createLanguageService } = require("./languageService");
 
 const SPEAKERS = new Set(["dispatcher", "citizen"]);
 const DEFAULT_MAX_TRANSCRIPT_HISTORY = 200;
+// In-process only. Socket payloads and transcript history keep their public shape.
+const providerTiming = Symbol.for("liveaid.transcription.providerTiming");
+
+function attachTiming(payload, stream, result) {
+  Object.defineProperty(payload, providerTiming, {
+    value: { providerEpoch: stream.providerEpoch, start: result.start, duration: result.duration }
+  });
+}
 
 function assertIdentity(sessionId, speaker) {
   if (typeof sessionId !== "string" || sessionId.trim() === "") {
@@ -164,6 +172,7 @@ function createTranscriptionService(options = {}) {
 
       const stream = {
         id: crypto.randomUUID(),
+        providerEpoch: 0,
         key,
         sessionId,
         speaker,
@@ -185,6 +194,8 @@ function createTranscriptionService(options = {}) {
         provider.createTranscriptionConnection(sessionId, speaker, {
         onConnectionState(details) {
           if (streams.get(key) === stream && !stream.closing) {
+            // Provider audio timestamps restart at zero on a new socket.
+            if (details.state === "reconnecting") stream.providerEpoch++;
             events.emit("stream:connection", { sessionId, speaker, streamId: stream.id, ...details });
           }
         },
@@ -196,7 +207,7 @@ function createTranscriptionService(options = {}) {
           const languageResult = languageService.updateTranscription(
             sessionId,
             speaker,
-            { ...result, streamId: stream.id }
+            { ...result, streamId: stream.id, providerEpoch: stream.providerEpoch }
           );
           const meaningful = isMeaningfulTranscript(result.text);
           if (languageResult.duplicate || !meaningful) {
@@ -224,6 +235,7 @@ function createTranscriptionService(options = {}) {
             duplicate: false
           };
 
+          attachTiming(transcript, stream, result);
           publishTranscript(transcript);
           for (const routingUpdate of languageResult.routingUpdates) {
             publishRoutingUpdate({
@@ -245,14 +257,17 @@ function createTranscriptionService(options = {}) {
         },
         onSpeechEnded(result) {
           if (!stream.closed) {
-            events.emit("speech:end", {
+            const endpoint = {
               sessionId,
               speaker,
               streamId: stream.id,
               timestamp: result.timestamp,
               speechFinal: true,
               semanticSentenceComplete: null
-            });
+            };
+            // A nonempty final already carries its own speechFinal flag.
+            if (!result.text?.trim()) attachTiming(endpoint, stream, result);
+            events.emit("speech:end", endpoint);
           }
         },
         onError(error) {
