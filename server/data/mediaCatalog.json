@@ -155,8 +155,8 @@
       "tags": {
         "en": [
           "responsiveness-check action",
-          "tap shoulders while speaking",
-          "rescuer beside person on ground"
+          "upper shoulder contact",
+          "responsiveness assessment"
         ]
       },
       "file": "animations/check-response.svg",
@@ -181,7 +181,7 @@
       "sourcePack": "emergency-visuals-v4",
       "path": "/media/animations/check-response.svg",
       "description": {
-        "en": "A rescuer kneels next to a person lying on the ground, puts both hands on the person's shoulders and taps or gently shakes them while speaking."
+        "en": "A gloved hand touches the upper shoulder of a supine mannequin."
       },
       "clinicalDeploymentAllowed": false,
       "reviewRequiredBeforeClinicalUse": true,
@@ -189,16 +189,16 @@
       "mediaPath": "/media/animations/check-response.svg",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "A kneeling rescuer places both hands on the shoulders of a person lying on the ground, taps or gently shakes them, and speaks. The visual depicts the responsiveness-check action, not the person's response.",
+      "catalogDescription": "Shoulder contact during a responsiveness check. The animation does not show a response, speech, pinching, squeezing or applied pressure.",
       "catalogTags": [
         "responsiveness-check action",
-        "tap shoulders while speaking",
-        "rescuer beside person on ground"
+        "upper shoulder contact",
+        "responsiveness assessment"
       ],
       "semanticFeatures": {
-        "action": "Tap or gently shake the shoulders and speak to the person to check whether there is a response.",
-        "entities": "A person lying on the ground, a kneeling rescuer, both shoulders.",
-        "direction": "The rescuer's hands move down onto the shoulders and shake them slightly."
+        "action": "Checking responsiveness through shoulder contact, including references to the upper shoulder or trapezius region.",
+        "entities": "A mannequin and one gloved hand at the shoulder.",
+        "direction": "Localized motion near the shoulder."
       },
       "animationLabel": "Localized motion only"
     },

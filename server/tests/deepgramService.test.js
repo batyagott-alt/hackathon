@@ -178,7 +178,7 @@ test("English streams use Nova-3 with keyterms only for the dispatcher", () => {
       endpointing: "150"
     };
     const dispatcherQuery = new URL(dispatcherSocket.url).searchParams;
-    assert.deepEqual(dispatcherQuery.getAll("keyterm"), ["CPR", "AED", "defibrillator", "chest compressions"]);
+    assert.deepEqual(dispatcherQuery.getAll("keyterm"), ["CPR", "AED", "defibrillator", "chest compressions", "Trapezius"]);
     dispatcherQuery.delete("keyterm");
     assert.deepEqual(Object.fromEntries(dispatcherQuery), expected);
     assert.deepEqual(
@@ -226,7 +226,7 @@ test("connecting audio buffer holds three seconds and CloseStream follows the fl
         "dispatcher",
         Buffer.alloc(1)
       ),
-      /buffer is full/
+      { code: "AUDIO_BUFFER_FULL", message: /buffer is full/ }
     );
 
     assert.equal(

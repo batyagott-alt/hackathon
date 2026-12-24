@@ -48,11 +48,14 @@ function acknowledge(callback, result) {
   }
 }
 
-function emitError(socket, eventName, error, fallbackCode, fallbackMessage) {
+function emitError(socket, eventName, error, fallbackCode, fallbackMessage, source) {
   const detail = error && typeof error.message === "string" ? error.message : "";
   const unauthorized = /DEEPGRAM_API_KEY|\b401\b|\b403\b|unauthorized|forbidden|invalid.*key/i
     .test(detail);
   socket.emit(eventName, {
+    ...(error?.code === "AUDIO_BUFFER_FULL" && source ? {
+      sessionId: source.sessionId, speaker: source.speaker, streamId: source.streamId
+    } : {}),
     code: unauthorized ? "DEEPGRAM_AUTH" : (error && error.code) || fallbackCode,
     message: unauthorized
       ? "Transcription authentication failed. Check the server configuration."
@@ -468,7 +471,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
       }
       if (event.sessionId === context.sessionId) {
         emitError(socket, "transcript:error", event.error, "TRANSCRIPTION_FAILED",
-          "Transcription stream failed.");
+          "Transcription stream failed.", event);
       }
     }),
     transcriptionService.on("stream:closed", (event) => {
@@ -489,7 +492,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
   ];
 
   function failActiveStream(error, message) {
-    emitError(socket, "transcript:error", error, "INVALID_AUDIO", message);
+    emitError(socket, "transcript:error", error, "INVALID_AUDIO", message, { ...context, streamId: stream?.streamId });
     if (stream && !stream.closing) {
       notifyDispatcher("unavailable");
       stream.closing = true;

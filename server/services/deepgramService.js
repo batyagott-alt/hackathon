@@ -342,7 +342,7 @@ function createTranscriptionConnection(
   });
 
   if (speaker === "dispatcher") {
-    for (const term of ["CPR", "AED", "defibrillator", "chest compressions"]) {
+    for (const term of ["CPR", "AED", "defibrillator", "chest compressions", "Trapezius"]) {
       query.append("keyterm", term);
     }
   }
@@ -554,6 +554,7 @@ function sendAudioChunk(sessionId, speaker, chunk) {
     const error = new Error(
       `The connecting audio buffer is full (maximum ${MAX_BUFFERED_AUDIO_BYTES} bytes).`
     );
+    error.code = "AUDIO_BUFFER_FULL";
 
     notifyError(connection, error);
     throw error;

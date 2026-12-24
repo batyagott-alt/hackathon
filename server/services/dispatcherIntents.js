@@ -38,6 +38,8 @@ function mediaForIntent(intent) {
     ? mediaByIntent[intent] : null;
 }
 
+const responsivenessMeaning = "CHECK_RESPONSIVENESS covers a responsiveness check involving shoulder contact. The upper shoulder may be described as the trapezius region. Classify by purpose across languages. A body part alone, a symptom, or an instruction to squeeze, pinch or apply pressure is outside this visual; never select it for those actions.";
+
 const responseFormat = {
   type: "json_schema",
   json_schema: {
@@ -48,7 +50,7 @@ const responseFormat = {
       additionalProperties: false,
       required: ["status", "text", "transcriptIds", "intent"],
       properties: {
-        status: { type: "string", enum: ["MATCH", "NO_MATCH", "INCOMPLETE", "CANCELLED"] },
+        status: { type: "string", enum: ["MATCH", "NO_MATCH", "INCOMPLETE", "CANCELLED", "LOOKUP_QUESTION"] },
         text: { type: ["string", "null"] },
         transcriptIds: { type: "array", items: { type: "string" } },
         intent: { type: "string", enum: [...Object.keys(mediaByIntent), "OTHER", "NONE"] }
@@ -57,4 +59,4 @@ const responseFormat = {
   }
 };
 
-module.exports = { mediaForIntent, responseFormat };
+module.exports = { mediaForIntent, responseFormat, responsivenessMeaning };

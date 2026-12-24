@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   applyAiRecovery,
+  recoverAudioBuffer,
   mergeLanguageUpdate,
   MAX_TRANSCRIPT_HISTORY,
   updateTranscriptHistory
@@ -108,6 +109,7 @@ export function useTranscript({ socket, sessionId, speaker }) {
         return {
           ...current,
           transcripts,
+          bufferWarning: recoverAudioBuffer(current.bufferWarning, result),
           languageStates,
           translations: retainTranscriptIds(current.translations, retainedIds),
           translationErrors: retainTranscriptIds(current.translationErrors, retainedIds)
@@ -246,6 +248,11 @@ export function useTranscript({ socket, sessionId, speaker }) {
         }
         return
       }
+      if (result?.code === 'AUDIO_BUFFER_FULL' && result.sessionId === sessionId) {
+        const message = getErrorMessage(result, speaker, 'Transcription interrupted.')
+        updateSessionState(current => ({ ...current, bufferWarning: { ...result, message } }))
+        return
+      }
       if (result?.code !== 'AI_UNAVAILABLE') return handleError(result)
       if (speaker !== 'dispatcher' || result.sessionId !== sessionId || !result.errorId) return
       updateSessionState(current => ({ ...current, aiError: result }))
@@ -329,6 +336,7 @@ export function useTranscript({ socket, sessionId, speaker }) {
   const clearError = useCallback(() => {
     updateSessionState((current) => (
       current.error ? { ...current, error: '' }
+        : current.bufferWarning ? { ...current, bufferWarning: null }
         : current.analysisWarning ? { ...current, analysisWarning: '' } : { ...current, aiError: null }
     ))
   }, [updateSessionState])
@@ -339,7 +347,7 @@ export function useTranscript({ socket, sessionId, speaker }) {
     translations: sessionState.translations,
     translationErrors: sessionState.translationErrors,
     instructions: sessionState.instructions,
-    error: sessionState.error || sessionState.analysisWarning || sessionState.aiError?.message || '',
+    error: sessionState.error || sessionState.bufferWarning?.message || sessionState.analysisWarning || sessionState.aiError?.message || '',
     clearError,
     cancelInstruction,
     overrideLanguage,

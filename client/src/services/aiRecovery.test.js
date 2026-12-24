@@ -1,3 +1,4 @@
+import { recoverAudioBuffer } from './transcriptState.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { applyAiRecovery } from './transcriptState.js'
@@ -19,4 +20,13 @@ test('incomplete recovery preserves independent translation and provider errors'
   const state = { analysisWarning: 'Please repeat', error: 'Translation failed', aiError: { errorId: 'new' } }
   assert.equal(applyAiRecovery(state, event, 'b', 'dispatcher'), state)
   assert.deepEqual(applyAiRecovery(state, event, 'a', 'dispatcher'), { ...state, analysisWarning: '' })
+})
+
+test('audio warning clears only on live text from a replacement stream of the affected speaker', () => {
+  const warning = { sessionId: 's', speaker: 'dispatcher', streamId: 'old' }
+  const live = { ...warning, streamId: 'new', text: 'hello' }
+  for (const patch of [{ speaker: 'citizen' }, { sessionId: 'other' }, { streamId: 'old' }, { text: '' }]) {
+    assert.equal(recoverAudioBuffer(warning, { ...live, ...patch }), warning)
+  }
+  assert.equal(recoverAudioBuffer(warning, live), null)
 })

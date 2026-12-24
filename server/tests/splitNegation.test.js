@@ -12,7 +12,7 @@ const unavailable = { code: "VISUAL_APPROVAL_NOT_AVAILABLE" };
 const drain = () => new Promise(resolve => setImmediate(resolve));
 const noMatch = { status: "NO_MATCH", text: null, transcriptIds: [], intent: "NONE" };
 
-function setup(t, beforeDisplay) {
+function setup(t, beforeDisplay, allowUnreviewedMedicalPrototypes = false) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1700000000000 });
   for (const [key, value] of Object.entries({
     ADAPTION_API_KEY: "mock", ADAPTION_MODEL: "mock", VISUAL_PROTOTYPE_DEMO_MODE: "true"
@@ -35,6 +35,7 @@ function setup(t, beforeDisplay) {
     }) };
   });
   const coordinator = createInstructionCoordinator({
+    allowUnreviewedMedicalPrototypes,
     handleTranscript, cleanupTranscriptSession: cleanupSession,
     matchVisualInstruction: resolveSelection, getRoomStatus: () => "active",
     allowAutomaticMode: true,
@@ -65,10 +66,10 @@ function setup(t, beforeDisplay) {
     assert.equal(replies.length, 0);
   });
   let seq = 0;
-  function send(text, id = "a", epoch = 0) {
+  function send(text, id = "a", epoch = 0, speaker = "dispatcher") {
     const transcriptId = "tx-" + ++seq;
     bus.emit("final", {
-      sessionId: id, transcriptId, streamId: id, speaker: "dispatcher", text, language: "en",
+      sessionId: id, transcriptId, streamId: id, speaker, text, language: "en",
       confidence: 0.99, isFinal: true, speechFinal: true, timestamp: Date.now(),
       [Symbol.for("liveaid.transcription.providerTiming")]: { providerEpoch: epoch }
     });
@@ -355,4 +356,79 @@ test("reconnect cannot promote the suffix, and room cleanup removes the hold", a
   const fresh = await propose();
   assert.notEqual(fresh, id);
   await coordinator.approve("a", fresh);
+});
+
+for (const [intent, expected] of [["LOCATE_NEARBY_AED", 1], ["START_CPR_OR_CHEST_COMPRESSIONS", 0], ["NONE", 0]]) {
+  test("adjacent citizen clarification is limited to pending informational links " + intent, async t => {
+    const { send, tick, calls, events, replies } = setup(t);
+    const text = "Is there an AED nearby?";
+    const tx = send(text);
+    replies.push(noMatch);
+    await tick();
+    assert.ok(!events.some(e => e.event === "visual:proposal"));
+    replies.push(intent === "NONE" ? noMatch : { status: "MATCH", text, transcriptIds: [tx], intent });
+    send(intent === "NONE" ? "I already found one." : "I don't know where to find one.", "a", 0, "citizen");
+    await tick();
+    assert.deepEqual(calls.at(-1).conversation.map(m => m.speaker), ["dispatcher", "citizen"]);
+    assert.deepEqual(calls.at(-1).allowedTranscriptIds, [tx]);
+    const proposals = events.filter(e => e.event === "visual:proposal");
+    assert.equal(proposals.length, expected);
+    if (expected) assert.equal(proposals[0].payload.mediaId, "aed-locator");
+    assert.ok(!events.some(e => e.event === "visual:display"));
+    send("More context.", "a", 0, "citizen");
+    await tick();
+    assert.equal(calls.length, 2);
+  });
+}
+
+for (const status of ["NO_MATCH", "MATCH", "CANCELLED"]) {
+  test("approved media clears on a direct prohibition but survives unrelated speech " + status, async t => {
+    const { send, tick, propose, coordinator, events, replies } = setup(t);
+    const id = await propose("a", "Open the door now.");
+    await coordinator.approve("a", id);
+    send("Don't move the chair.");
+    replies.push(noMatch);
+    await tick();
+    assert.ok(!events.some(e => e.event === "visual:clear"));
+    const text = "Don't open the door.";
+    const tx = send(text);
+    replies.push(status === "NO_MATCH" ? noMatch : {
+      status, text: status === "MATCH" ? "open the door." : text, transcriptIds: [tx],
+      intent: status === "MATCH" ? "OPEN_DOOR_FOR_ACCESS" : "NONE"
+    });
+    await tick();
+    assert.deepEqual(events.filter(e => e.event === "visual:clear" && e.role === "citizen")
+      .map(e => e.payload.instructionId), [id]);
+  });
+}
+
+for (const active of [false, true]) {
+  test("unpunctuated lookup clarification with active visual = " + active, async t => {
+    const { send, tick, propose, coordinator, calls, events, replies } = setup(t);
+    if (active) await coordinator.approve("a", await propose());
+    events.length = calls.length = 0;
+    const text = "Is an AED available nearby";
+    const tx = send(text);
+    replies.push({ ...noMatch, status: "LOOKUP_QUESTION" });
+    await tick(600);
+    assert.ok(!events.some(e => e.event === "visual:proposal"));
+    if (!active) replies.push({ status: "MATCH", text, transcriptIds: [tx], intent: "LOCATE_NEARBY_AED" });
+    send("I can't locate it.", "a", 0, "citizen");
+    await tick();
+    assert.equal(calls.length, active ? 1 : 2);
+    assert.deepEqual(events.filter(e => e.event.startsWith("visual:")).map(e => [e.event,e.payload.mediaId]),
+      active ? [] : [["visual:proposal", "aed-locator"]]);
+  });
+}
+
+for (const demo of [false, true]) test("responsiveness intent respects prototype mode " + demo, async t => {
+  const { send, tick, events, replies } = setup(t, undefined, demo);
+  const text = "Check for a response with shoulder contact.";
+  replies.push({ status: "MATCH", text, transcriptIds: [send(text)], intent: "CHECK_RESPONSIVENESS" });
+  await tick();
+  const proposal = events.find(e => e.event === "visual:proposal")?.payload;
+  assert.ok(!events.some(e => e.event === "visual:display"));
+  if (!demo) return assert.equal(proposal, undefined);
+  assert.equal(proposal?.mediaId, "check-response");
+  assert.equal(proposal.requiresDispatcherApproval, true);
 });

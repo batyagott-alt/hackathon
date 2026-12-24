@@ -306,7 +306,9 @@ function createInstructionCoordinator({
     }
     let result;
     try {
-      result = await handleTranscript(transcript);
+      result = await handleTranscript(transcript, instructionId =>
+        session.activeInstructionId === instructionId &&
+        ["displaying", "displayed"].includes(session.matchStatus));
     } catch (error) {
       if (
         (resolvingHold && resolvingHold !== session.negationHold) ||
