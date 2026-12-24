@@ -347,6 +347,12 @@ test("end-to-end visual instruction flow uses mocked AI and real Socket.IO clien
     "controlled visuals must remain hidden before approval"
   );
 
+  const forbiddenState = await emitWithAck(citizenA, "visual:state:get");
+  assert.equal(forbiddenState.error.code, "DISPATCHER_REQUIRED");
+  const pending = await emitWithAck(dispatcherA, "visual:state:get");
+  assert.equal(pending.canApprove, true);
+  assert.equal(pending.candidate.instructionId, controlledProposal.instructionId);
+
   const citizenApproval = await emitWithAck(citizenA, "visual:approve", {
     instructionId: controlledProposal.instructionId
   });
@@ -364,6 +370,12 @@ test("end-to-end visual instruction flow uses mocked AI and real Socket.IO clien
   const firstDisplay = await firstDisplayPromise;
   assert.equal(firstApproval.status, "displayed");
   assert.equal(firstDisplay.mediaId, controlledProposal.mediaId);
+
+  const snapshot = await emitWithAck(dispatcherA, "visual:state:get");
+  assert.equal(snapshot.status, "displayed");
+  assert.equal(snapshot.canApprove, false);
+  assert.equal(snapshot.candidate.instructionId, firstDisplay.instructionId);
+  assert.equal(citizenAEvents.count("visual:display"), 1);
 
   const automaticMode = await emitWithAck(dispatcherA, "visual:mode:set", {
     mode: "automatic"
@@ -512,6 +524,7 @@ test("end-to-end visual instruction flow uses mocked AI and real Socket.IO clien
     "visual:mode:get"
   );
   assert.equal(reconnectedMode.mode, "automatic");
+  assert.equal((await emitWithAck(reconnectedDispatcher, "visual:state:get")).candidate, null);
   assert.equal(citizenAEvents.count("visual:display"), displayCountBeforeDisconnect);
 
   const afterReconnectProposalPromise = waitForEvent(
@@ -537,6 +550,23 @@ test("end-to-end visual instruction flow uses mocked AI and real Socket.IO clien
   assert.ok(latestAIConversation.some((message) =>
     message.text === "Wave with one hand."
   ));
+
+  // Simulate an approval whose result never reaches the dispatcher. The
+  // read-only snapshot must confirm it without a second citizen display.
+  assert.equal(reconnectedDispatcherEvents.count("visual:proposal"), 1);
+  const reapproval = waitForEvent(reconnectedDispatcher, "visual:proposal",
+    payload => payload.instructionId === afterReconnectProposal.instructionId);
+  await emitWithAck(reconnectedDispatcher, "visual:mode:set", { mode: "controlled" });
+  await reapproval;
+  const beforeDisplay = citizenAEvents.count("visual:display");
+  const approvedDisplay = waitForEvent(citizenA, "visual:display",
+    payload => payload.instructionId === afterReconnectProposal.instructionId);
+  reconnectedDispatcher.emit("visual:approve", { instructionId: afterReconnectProposal.instructionId });
+  await approvedDisplay;
+  const recovered = await emitWithAck(reconnectedDispatcher, "visual:state:get");
+  assert.equal(recovered.status, "displayed");
+  assert.equal(recovered.canApprove, false);
+  assert.equal(citizenAEvents.count("visual:display"), beforeDisplay + 1);
 
   const requestCountBeforeClientInjection = aiRequests.length;
   reconnectedDispatcher.emit("transcript:event", {
@@ -593,6 +623,6 @@ test("end-to-end visual instruction flow uses mocked AI and real Socket.IO clien
   assert.equal(endRoomB.ok, true);
   assert.equal(endRoomB.room.status, "ended");
   assert.deepEqual(getHistory(roomB.sessionId), []);
-  assert.equal(reconnectedDispatcherEvents.count("visual:proposal"), 1);
+  assert.equal(reconnectedDispatcherEvents.count("visual:proposal"), 2);
   assert.ok(matchRequests.some(({ sessionId }) => sessionId === roomB.sessionId));
 });

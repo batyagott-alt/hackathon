@@ -1352,3 +1352,29 @@ test("local NO_MATCH and older provider success cannot clear a newer failure", a
     sessionId, code: "AI_UNAVAILABLE", errorId: emissions[1].payload.errorId
   });
 });
+
+test("snapshot reconciliation is read-only, respects holds and cannot revive a cancelled visual", async () => {
+  const sessionId = "session-a";
+  const { coordinator, emissions } = createCoordinatorHarness({
+    results: [matchResult("one"), matchResult("two")]
+  });
+  const read = () => coordinator.getVisualState(sessionId);
+  await coordinator.processTranscript({ sessionId });
+  assert.equal(read().canApprove, true);
+  const approval = coordinator.approve(sessionId, "one");
+  assert.equal(read().status, "displaying");
+  assert.equal(read().canApprove, false);
+  await approval;
+  assert.equal(read().status, "displayed");
+  await assert.rejects(coordinator.approve(sessionId, "one"), { code: "VISUAL_APPROVAL_NOT_AVAILABLE" });
+  await coordinator.processTranscript({ sessionId });
+  assert.equal(read().candidate.instructionId, "two");
+  await assert.rejects(coordinator.approve(sessionId, "one"), { code: "VISUAL_APPROVAL_NOT_AVAILABLE" });
+  coordinator.holdSplitNegation(sessionId);
+  assert.equal(read().canApprove, false);
+  await assert.rejects(coordinator.approve(sessionId, "two"), { code: "VISUAL_APPROVAL_NOT_AVAILABLE" });
+  await coordinator.cancelVisualization(sessionId, "two");
+  assert.equal(read().candidate, null);
+  assert.equal(read().canApprove, false);
+  assert.equal(emissions.filter(e => e.event === "visual:display").length, 1);
+});

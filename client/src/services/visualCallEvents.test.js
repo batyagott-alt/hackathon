@@ -4,6 +4,7 @@ import {
   approveVisualInstruction,
   cancelVisualInstruction,
   changeVisualMode,
+  createVisualControls,
   requestVisualMode,
   subscribeToVisualCallEvents
 } from "./visualCallEvents.js";
@@ -247,8 +248,8 @@ test("citizen accepts secure locator links as visual displays", () => {
   unsubscribe();
 });
 
-test("dispatcher actions emit only the documented event names and payloads", () => {
-  const socket = new FakeSocket();
+test("dispatcher actions emit only the documented event names and payloads", t => {
+  const socket = timedSocket(t);
   const acknowledge = () => {};
 
   requestVisualMode(socket, acknowledge);
@@ -261,7 +262,7 @@ test("dispatcher actions emit only the documented event names and payloads", () 
       event,
       payload: typeof args[0] === "function" ? undefined : args[0],
       acknowledge:
-        args.at(-1) === acknowledge
+        typeof args.at(-1) === "function"
     })),
     [
       { event: "visual:mode:get", payload: undefined, acknowledge: true },
@@ -282,4 +283,186 @@ test("dispatcher actions emit only the documented event names and payloads", () 
       }
     ]
   );
+});
+
+function timedSocket(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const socket = new FakeSocket();
+  socket.connected = true;
+  // Socket.IO timeout emits use an error-first callback and retire the ack.
+  socket.timeout = ms => ({
+    emit(event, ...args) {
+      const reply = args.pop();
+      const timer = setTimeout(() => reply(new Error("timeout")), ms);
+      socket.emit(event, ...args, response => {
+        clearTimeout(timer);
+        reply(null, response);
+      });
+    }
+  });
+  return socket;
+}
+
+test("a missing visual approval acknowledgement is bounded and never retried", t => {
+  const socket = timedSocket(t);
+  const responses = [];
+  approveVisualInstruction(socket, "one", response => responses.push(response));
+  t.mock.timers.tick(5000);
+  assert.equal(responses.length, 1);
+  assert.equal(responses[0].error.code, "ACK_TIMEOUT");
+  assert.equal(socket.emitted.length, 1);
+});
+
+function dispatcher(t) {
+  const socket = timedSocket(t);
+  let state;
+  const controls = createVisualControls(socket, "room", next => { state = next; });
+  t.after(() => controls.dispose());
+  const reply = event => {
+    const last = socket.emitted.at(-1);
+    assert.equal(last.event, event);
+    return last.args.at(-1);
+  };
+  const sync = (id, status = "pending", patch = {}) => reply("visual:state:get")({
+    ok: true, sessionId: "room", mode: "controlled",
+    status: id ? status : "idle", candidate: id ? visualPayload("room", id) : null,
+    canApprove: Boolean(id) && status === "pending", ...patch
+  });
+  const propose = id => {
+    socket.dispatch("visual:proposal", visualPayload("room", id));
+    sync(id);
+  };
+  const count = event => socket.emitted.filter(e => e.event === event).length;
+  propose("a");
+  return { socket, controls, reply, sync, propose, count, view: () => state };
+}
+
+test("lost approval ack reconciles a displayed visual without replay or late rollback", t => {
+  const { controls, reply, sync, view, count } = dispatcher(t);
+  controls.approve("a");
+  controls.approve("a");
+  const late = reply("visual:approve");
+  t.mock.timers.tick(4000);
+  assert.match(view().error, /confirmation/i);
+  sync("a", "displayed");
+  assert.equal(view().displayedContent.instructionId, "a");
+  assert.equal(view().pendingAction, "");
+  late({ ok: false });
+  controls.approve("a");
+  assert.equal(count("visual:approve"), 1);
+  assert.equal(count("visual:state:get"), 2);
+});
+
+test("lost ack and unavailable state release pending UI with safe manual recovery", t => {
+  const { controls, reply, sync, view, count } = dispatcher(t);
+  controls.approve("a");
+  t.mock.timers.tick(4000);
+  t.mock.timers.tick(4000);
+  assert.equal(view().pendingAction, "");
+  assert.ok(view().needsRefresh);
+  controls.approve("a");
+  assert.equal(count("visual:approve"), 1);
+  controls.refresh();
+  sync("a");
+  controls.approve("a");
+  reply("visual:approve")({ ok: true, sessionId: "room", instructionId: "a" });
+  sync("a", "displayed");
+  assert.equal(view().displayedContent.instructionId, "a");
+  assert.equal(view().error, "");
+});
+
+test("replacement supersedes delayed approvals and cancellation clears only its own target", t => {
+  const { socket, controls, reply, propose, view, count } = dispatcher(t);
+  controls.approve("a");
+  const late = reply("visual:approve");
+  propose("b");
+  controls.approve("a");
+  assert.equal(count("visual:approve"), 1);
+  controls.cancel("b");
+  late({ ok: true, sessionId: "room", instructionId: "a" });
+  assert.equal(view().pendingAction, "cancel");
+  socket.dispatch("visual:cancelled", { sessionId: "room", instructionId: "b" });
+  t.mock.timers.tick(5000);
+  assert.equal(view().content, null);
+  assert.equal(view().pendingAction, "");
+  controls.approve("b");
+  assert.equal(count("visual:approve"), 1);
+});
+
+test("lost cancel ack reconciles idle and reconnect ignores stale snapshots", t => {
+  const { socket, controls, reply, sync, view, count } = dispatcher(t);
+  controls.cancel("a");
+  t.mock.timers.tick(4000);
+  sync(null);
+  assert.equal(view().content, null);
+  assert.equal(count("visual:cancel"), 1);
+  controls.refresh();
+  const stale = reply("visual:state:get");
+  socket.connected = false;
+  socket.dispatch("disconnect");
+  socket.connected = true;
+  socket.dispatch("room:updated", { sessionId: "room", status: "active" });
+  sync("b", "displayed");
+  stale({ ok: false });
+  assert.equal(view().displayedContent.instructionId, "b");
+  socket.dispatch("visual:clear", { sessionId: "room", instructionId: "b" });
+  assert.equal(view().content, null);
+});
+
+test("missing mode ack uses server mode and never infers a display from automatic mode", t => {
+  const { controls, sync, view, count } = dispatcher(t);
+  controls.setVisualMode("automatic");
+  assert.equal(view().mode, "controlled");
+  t.mock.timers.tick(4000);
+  sync("a", "pending", { mode: "automatic", canApprove: false });
+  assert.equal(view().mode, "automatic");
+  assert.equal(view().displayedContent, null);
+  assert.equal(count("visual:mode:set"), 1);
+  controls.approve("a");
+  assert.equal(count("visual:approve"), 0);
+});
+
+test("held, foreign and in-flight snapshots cannot authorize an approval", t => {
+  const { socket, controls, sync, view, count } = dispatcher(t);
+  socket.dispatch("instruction:held", { sessionId: "room", reason: "NEGATED_SOURCE" });
+  sync("a", "pending", { canApprove: false });
+  controls.approve("a");
+  controls.refresh();
+  sync("a", "pending", { sessionId: "other" });
+  controls.approve("a");
+  assert.equal(view().needsRefresh, true);
+  controls.refresh();
+  sync("a", "displaying");
+  t.mock.timers.tick(500);
+  sync("a", "displaying");
+  assert.equal(view().pendingAction, "");
+  assert.equal(view().needsRefresh, true);
+  controls.approve("a");
+  assert.equal(count("visual:approve"), 0);
+});
+
+test("a late read after disposal cannot affect a new dispatcher or issue a retry", t => {
+  const { controls, sync, count } = dispatcher(t);
+  controls.refresh();
+  sync("a", "displaying");
+  controls.dispose();
+  t.mock.timers.tick(5000);
+  controls.approve("a");
+  assert.equal(count("visual:state:get"), 2);
+  assert.equal(count("visual:approve"), 0);
+});
+
+test("a dropped mode acknowledgement after a clear still reconciles controlled mode", t => {
+  const { socket, controls, sync, view } = dispatcher(t);
+  controls.refresh();
+  sync("a", "displayed", { mode: "automatic" });
+  controls.setVisualMode("controlled");
+  socket.dispatch("visual:clear", {
+    sessionId: "room", instructionId: "a", reason: "approval-required"
+  });
+  sync("a");
+  t.mock.timers.tick(5000);
+  assert.equal(view().mode, "controlled");
+  assert.equal(view().canApprove, true);
+  assert.equal(view().displayedContent, null);
 });

@@ -40,6 +40,21 @@ function registerVisualInstructionSocketHandlers(
   { cancelInstruction } = {}
 ) {
   io.on("connection", (socket) => {
+    socket.on("visual:state:get", (acknowledge) => {
+      if (typeof acknowledge !== "function") return;
+      const { participant, error } = getDispatcherParticipant(socket, roomService);
+      if (error) return acknowledge(error);
+      let state;
+      try {
+        state = coordinator.getVisualState(participant.sessionId);
+      } catch (requestError) {
+        return acknowledge(createSocketError(
+          requestError.code || "INTERNAL_ERROR", "Could not read visual state."
+        ));
+      }
+      acknowledge({ ok: true, ...state });
+    });
+
     socket.on("visual:mode:get", (acknowledge) => {
       const respond = typeof acknowledge === "function" ? acknowledge : () => {};
       const { participant, error } = getDispatcherParticipant(socket, roomService);

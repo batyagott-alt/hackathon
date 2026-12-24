@@ -643,18 +643,37 @@ function createInstructionCoordinator({
     return { sessionId, mode };
   }
 
+  function canApprove(session, instructionId) {
+    return Boolean(session.candidate &&
+      session.candidate.instructionId === instructionId &&
+      session.activeInstructionId === instructionId &&
+      session.matchStatus === "pending" && !session.negationHold &&
+      (session.mode === "controlled" || session.candidate.requiresDispatcherApproval === true));
+  }
+
+  // Reading state must never re-emit a display or replay an approval.
+  function getVisualState(sessionId) {
+    assertSessionId(sessionId);
+    assertSessionCanBeControlled(sessionId);
+    const session = getSession(sessionId);
+    const candidate = getRoomStatus(sessionId) === "active" &&
+      ["pending", "displaying", "displayed"].includes(session.matchStatus) &&
+      session.candidate?.instructionId === session.activeInstructionId
+      ? session.candidate : null;
+    return {
+      sessionId,
+      mode: session.mode,
+      status: candidate ? session.matchStatus : "idle",
+      candidate,
+      canApprove: Boolean(candidate && canApprove(session, candidate.instructionId))
+    };
+  }
+
   async function approve(sessionId, instructionId) {
     assertSessionId(sessionId);
     assertSessionCanBeControlled(sessionId);
     const session = getSession(sessionId);
-    if (
-      (session.mode !== "controlled" &&
-        session.candidate?.requiresDispatcherApproval !== true) ||
-      session.activeInstructionId !== instructionId ||
-      session.negationHold ||
-      session.matchStatus !== "pending" ||
-      !session.candidate
-    ) {
+    if (getRoomStatus(sessionId) !== "active" || !canApprove(session, instructionId)) {
       throw Object.assign(new Error("There is no matching visualization awaiting approval."), {
         code: "VISUAL_APPROVAL_NOT_AVAILABLE"
       });
@@ -844,6 +863,7 @@ function createInstructionCoordinator({
     completeSessionEnding,
     disconnectSession,
     getMode,
+    getVisualState,
     getCPRMonitorState,
     holdSplitNegation,
     processTranscript,

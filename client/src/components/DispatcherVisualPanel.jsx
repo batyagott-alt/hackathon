@@ -7,7 +7,9 @@ import "./CallVisuals.css";
 function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
   const {
     approve,
-    approvedInstructionId,
+    canApprove,
+    needsRefresh,
+    refresh,
     cancel,
     content,
     displayedContent,
@@ -31,7 +33,7 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
     visual: displayedContent
   });
 
-  const isApproved = content && approvedInstructionId === content.instructionId;
+  const busy = !socket?.connected || Boolean(pendingAction) || needsRefresh;
   const isDisplayed = displayedContent
     && content?.instructionId === displayedContent.instructionId;
 
@@ -47,7 +49,7 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
           <select
             value={mode}
             onChange={(event) => setVisualMode(event.target.value)}
-            disabled={!socket || Boolean(pendingAction)}
+            disabled={busy}
           >
             <option value="controlled">Operator approval</option>
             <option value="automatic">Automatic demo</option>
@@ -106,26 +108,23 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
             </p>
           ) : mode === "automatic" ? (
             <p className="call-visual-panel__status">Automatic demo mode is active.</p>
-          ) : isApproved ? (
-            <p className="call-visual-panel__status">Visual approved and being delivered.</p>
           ) : (
             <p className="call-visual-panel__status">Review and approve this visual to show it to the citizen.</p>
           )}
           <div className="call-visual-panel__actions">
-            {(mode === "controlled" || content.requiresDispatcherApproval) &&
-              !isApproved && (
+            {(mode === "controlled" || content.requiresDispatcherApproval) && (
               <button
                 className="primary-button"
                 onClick={approve}
-                disabled={!socket || Boolean(pendingAction)}
+                disabled={busy || !canApprove}
               >
                 {pendingAction === "approve" ? "Approving..." : "Approve visual"}
               </button>
-              )}
+            )}
             <button
               className="button button-quiet"
               onClick={cancel}
-              disabled={!socket || Boolean(pendingAction)}
+              disabled={busy}
             >
               {pendingAction === "cancel" ? "Stopping..." : "Cancel proposal"}
             </button>
@@ -138,7 +137,7 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
             className="button button-quiet"
             type="button"
             onClick={cancel}
-            disabled={!socket || Boolean(pendingAction)}
+            disabled={busy}
           >
             {pendingAction === "cancel" ? "Stopping..." : "Stop visual"}
           </button>
@@ -149,6 +148,12 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
         <p className="error-message" role="alert">{cprMonitor.error}</p>
       )}
       {error && <p className="error-message" role="alert">{error}</p>}
+      {(needsRefresh || (content && !isDisplayed && !canApprove && !pendingAction)) && (
+        <button type="button" className="button button-quiet" onClick={refresh}
+          disabled={!socket?.connected || Boolean(pendingAction)}>
+          Refresh visual status
+        </button>
+      )}
     </section>
   );
 }
