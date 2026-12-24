@@ -298,6 +298,11 @@ test("server integration isolates rooms and coordinates final transcripts and cl
           reason: "ANALYSIS_INCOMPLETE"
         };
       }
+      if (transcript.text === "Provider recovered") {
+        const result = { sessionId: transcript.sessionId, status: "NO_MATCH" };
+        require("../services/validatedAnalysis").add(result);
+        return result;
+      }
       const currentId = activeInstructions.get(transcript.sessionId);
       if (transcript.text === "cancel current instruction") {
         activeInstructions.delete(transcript.sessionId);
@@ -521,7 +526,7 @@ test("server integration isolates rooms and coordinates final transcripts and cl
     );
 
     const signalInA = waitForEvent(citizenA, "webrtc:signal");
-    const isolatedSignal = waitForEvent(citizenB, "webrtc:signal", () => false, 150);
+    const isolatedSignal = waitForEvent(citizenB, "webrtc:signal", () => true, 150);
     const signalResult = await emitWithAck(dispatcherA, "webrtc:signal", {
       type: "offer",
       description: { type: "offer", sdp: "mock-sdp" }
@@ -798,7 +803,7 @@ test("server integration isolates rooms and coordinates final transcripts and cl
         event.code === "AI_UNAVAILABLE"
     );
     const citizenProviderError = assert.rejects(
-      waitForEvent(citizenB, "transcript:error", () => false, 120),
+      waitForEvent(citizenB, "transcript:error", () => true, 120),
       /Timed out waiting/
     );
     mockTranscription.publishTranscript(
@@ -827,7 +832,7 @@ test("server integration isolates rooms and coordinates final transcripts and cl
         event.code === "INSTRUCTION_ANALYSIS_INCOMPLETE"
     );
     const citizenAnalysisError = assert.rejects(
-      waitForEvent(citizenB, "transcript:error", () => false, 120),
+      waitForEvent(citizenB, "transcript:error", () => true, 120),
       /Timed out waiting/
     );
     mockTranscription.publishTranscript(
@@ -842,10 +847,23 @@ test("server integration isolates rooms and coordinates final transcripts and cl
     assert.match(incompleteNotice.message, /repeat the instruction/i);
     await citizenAnalysisError;
 
+    const recovery = waitForEvent(dispatcherB, "transcript:recovered");
+    const isolated = assert.rejects(
+      waitForEvent(citizenB, "transcript:recovered", () => true, 150),
+      /Timed out waiting/
+    );
+    mockTranscription.publishTranscript(
+      createTranscript(roomB.sessionId, "dispatcher", "Provider recovered", "b-final-8")
+    );
+    assert.deepEqual(await recovery, {
+      sessionId: roomB.sessionId, code: "AI_UNAVAILABLE", errorId: providerNotice.errorId
+    });
+    await isolated;
+
     await endRoom(roomB, dispatcherB);
     assert.ok(mockTranscription.cleanupCalls.includes(roomB.sessionId));
     assert.equal(detectionCalls.filter((item) => item.sessionId === roomA.sessionId).length, 1);
-    assert.equal(detectionCalls.filter((item) => item.sessionId === roomB.sessionId).length, 7);
+    assert.equal(detectionCalls.filter((item) => item.sessionId === roomB.sessionId).length, 8);
 
     const roomD = roomService.createRoom();
     roomIds.push(roomD.sessionId);

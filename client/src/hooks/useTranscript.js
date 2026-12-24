@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { createInstructionAudioPlayer } from '../services/instructionAudioPlayer.js'
 import {
+  applyAiRecovery,
   mergeLanguageUpdate,
   MAX_TRANSCRIPT_HISTORY,
   updateTranscriptHistory
@@ -14,6 +15,7 @@ function createSessionState(scope) {
     translations: {},
     translationErrors: {},
     instructions: [],
+    aiError: null,
     error: ''
   }
 }
@@ -268,6 +270,14 @@ export function useTranscript({ socket, sessionId, speaker }) {
         current.error === error ? current : { ...current, error }
       ))
     }
+    const handleTranscriptError = (result) => {
+      if (result?.code !== 'AI_UNAVAILABLE') return handleError(result)
+      if (speaker !== 'dispatcher' || result.sessionId !== sessionId || !result.errorId) return
+      updateSessionState(current => ({ ...current, aiError: result }))
+    }
+    const handleRecovery = (result) => {
+      updateSessionState(current => applyAiRecovery(current, result, sessionId, speaker))
+    }
     const handleDisconnect = () => instructionPlayer.cleanupSession(sessionId)
     const requestTranscriptHistory = () => {
       socket.emit('transcript:resume', { sessionId, speaker }, (result) => {
@@ -284,7 +294,8 @@ export function useTranscript({ socket, sessionId, speaker }) {
       ['instruction:update', handleInstruction],
       ['instruction:audio', handleInstructionAudio],
       ['instruction:cancelled', handleInstructionCancelled],
-      ['transcript:error', handleError],
+      ['transcript:error', handleTranscriptError],
+      ['transcript:recovered', handleRecovery],
       ['tts:error', handleError],
       ['disconnect', handleDisconnect]
     ]
@@ -361,7 +372,7 @@ export function useTranscript({ socket, sessionId, speaker }) {
   }, [updateSessionState])
   const clearError = useCallback(() => {
     updateSessionState((current) => (
-      current.error ? { ...current, error: '' } : current
+      current.error ? { ...current, error: '' } : { ...current, aiError: null }
     ))
   }, [updateSessionState])
 
@@ -371,7 +382,7 @@ export function useTranscript({ socket, sessionId, speaker }) {
     translations: sessionState.translations,
     translationErrors: sessionState.translationErrors,
     instructions: sessionState.instructions,
-    error: sessionState.error,
+    error: sessionState.error || sessionState.aiError?.message || '',
     clearError,
     confirmSpeech,
     approveInstruction,

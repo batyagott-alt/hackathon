@@ -180,3 +180,10 @@ export function updateTranscriptHistory(history, result, defaults = {}) {
   }
   return next
 }
+
+export function applyAiRecovery(state, event, sessionId, speaker) {
+  if (speaker !== 'dispatcher' || event?.sessionId !== sessionId ||
+    event?.code !== 'AI_UNAVAILABLE' || !event.errorId ||
+    state.aiError?.errorId !== event.errorId) return state
+  return { ...state, aiError: null }
+}

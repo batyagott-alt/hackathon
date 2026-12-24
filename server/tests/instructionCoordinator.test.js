@@ -1324,3 +1324,31 @@ test("a cancellation clears an approved visual for the same instruction only", a
     (error) => error.code === "STALE_INSTRUCTION"
   );
 });
+
+test("local NO_MATCH and older provider success cannot clear a newer failure", async () => {
+  const sessionId = "session-a";
+  const local = { sessionId, status: "NO_MATCH" };
+  const valid = { ...local };
+  require("../services/validatedAnalysis").add(valid);
+  const pending = createDeferred();
+  const failure = { then(resolve, reject) { reject({ name: "AIServiceError" }); } };
+  const { coordinator, emissions } = createCoordinatorHarness({
+    results: [failure, local, pending.promise, failure, valid]
+  });
+  const run = () => coordinator.processTranscript({ sessionId });
+  await run();
+  await run();
+  const older = run();
+  await run();
+  pending.resolve(valid);
+  await older;
+  await run();
+  await new Promise(setImmediate);
+  assert.deepEqual(emissions.map(item => item.event), [
+    "transcript:error", "transcript:error", "transcript:recovered"
+  ]);
+  assert.notEqual(emissions[0].payload.errorId, emissions[1].payload.errorId);
+  assert.deepEqual(emissions[2].payload, {
+    sessionId, code: "AI_UNAVAILABLE", errorId: emissions[1].payload.errorId
+  });
+});
