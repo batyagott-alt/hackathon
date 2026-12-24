@@ -1,3 +1,5 @@
+const validatedAnalysis = require("./validatedAnalysis");
+const { randomUUID } = require("node:crypto");
 const VALID_MODES = new Set(["automatic", "controlled"]);
 const MEDICAL_PROTOTYPE_REVIEW_STATUSES = new Set([
   "unreviewed_prototype",
@@ -88,6 +90,7 @@ function createInstructionCoordinator({
         activeInstructionId: null,
         instructionText: "",
         lifecycleRevision: 0,
+        aiErrorId: null,
         matchRevision: 0,
         matchStatus: "idle",
         candidate: null
@@ -270,6 +273,7 @@ function createInstructionCoordinator({
     const { sessionId } = transcript;
     const session = getSession(sessionId);
     const lifecycleRevision = session.lifecycleRevision;
+    const previousErrorId = session.aiErrorId;
     let result;
     try {
       result = await handleTranscript(transcript);
@@ -290,6 +294,8 @@ function createInstructionCoordinator({
         throw error;
       }
 
+      const errorId = randomUUID();
+      session.aiErrorId = errorId;
       await notify(
         sessionId,
         "dispatcher",
@@ -297,6 +303,7 @@ function createInstructionCoordinator({
         {
           sessionId,
           code: "AI_UNAVAILABLE",
+          errorId,
           message:
             "Instruction analysis is temporarily unavailable. Please repeat the instruction."
         },
@@ -332,6 +339,24 @@ function createInstructionCoordinator({
           "Could not confirm the instruction. Please repeat the instruction."
       });
       return result;
+    }
+
+    if (
+      previousErrorId && session.aiErrorId === previousErrorId &&
+      result.sessionId === sessionId && validatedAnalysis.has(result) &&
+      ["MATCH", "NO_MATCH", "CANCELLED"].includes(result.status) &&
+      (result.status !== "CANCELLED" || !result.instructionId ||
+        result.instructionId === session.activeInstructionId)
+    ) {
+      session.aiErrorId = null;
+      // Queue in order without yielding before cancellation or match state changes.
+      void notify(sessionId, "dispatcher", "transcript:recovered", {
+        sessionId, code: "AI_UNAVAILABLE", errorId: previousErrorId
+      }, {
+        shouldDeliver: () => sessions.get(sessionId) === session &&
+          session.lifecycleRevision === lifecycleRevision &&
+          !session.aiErrorId && getRoomStatus(sessionId) === "active"
+      });
     }
 
     if (result.status === "CANCELLED") {

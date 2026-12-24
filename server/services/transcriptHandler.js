@@ -1,3 +1,4 @@
+const validatedAnalysis = require("./validatedAnalysis");
 const { randomUUID } = require("crypto");
 
 const { addMessage, clearHistory } = require("./contextService");
@@ -552,6 +553,9 @@ async function runAnalysisJob(sessionId, state, job) {
       }
 
       const result = applyAnalysisResult(sessionId, state, outcome.analysis);
+      if (validatedAnalysis.has(outcome.analysis) && result.status === outcome.analysis.status) {
+        validatedAnalysis.add(result);
+      }
       settleAnalysisWaiter(job.latestWaiter, result);
       return;
     }

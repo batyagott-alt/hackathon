@@ -1,3 +1,4 @@
+const validatedAnalysis = require("./validatedAnalysis");
 const { isDeepStrictEqual } = require("util");
 
 const { getHistory } = require("./contextService");
@@ -502,12 +503,14 @@ async function analyzeInstruction(sessionId, options = {}) {
 
   ensureHistoryIsCurrent();
 
-  return validateModelResponse(
+  const result = validateModelResponse(
     response,
     sessionId,
     dispatcherMessages,
     options?.groundingSegments
   );
+  validatedAnalysis.add(result);
+  return result;
 }
 
 async function detectInstruction(sessionId) {
