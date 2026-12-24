@@ -1,7 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { performance } = require("node:perf_hooks");
-const { pipeline } = require("@huggingface/transformers");
 
 const MODEL_ID = "intfloat/multilingual-e5-small";
 const CATALOG_PATH = path.join(__dirname, "../data/mediaCatalog.json");
@@ -268,6 +267,7 @@ function buildEmbeddingInput(text, role) {
 async function getExtractor() {
   if (!extractorPromise) {
     const startedAt = performance.now();
+    const { pipeline } = require("@huggingface/transformers");
     extractorPromise = pipeline("feature-extraction", MODEL_ID, {
       device: "cpu",
     })
@@ -828,6 +828,9 @@ function getPerformanceMetrics() {
 }
 
 module.exports = {
+  CATALOG_PATH,
+  hasNegation,
+  isPrototypeDemoEnabled,
   cosineSimilarity,
   getBestVisualMatch,
   getCatalogFeatures,

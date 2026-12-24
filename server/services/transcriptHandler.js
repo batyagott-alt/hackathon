@@ -4,6 +4,8 @@ const { randomUUID } = require("crypto");
 const { addMessage, clearHistory } = require("./contextService");
 const { analyzeInstruction } = require("./aiService");
 
+const { transferSelection } = require("./mediaSelection");
+
 const SPEAKERS = new Set(["dispatcher", "citizen"]);
 const MAX_RECENT_EVENT_FINGERPRINTS = 512;
 const MAX_PENDING_UTTERANCES = 6;
@@ -389,6 +391,7 @@ function applyAnalysisResult(sessionId, state, analysis) {
       analysis.text,
       analysis.transcriptIds
     );
+    transferSelection(analysis, result);
     state.pendingDispatcherMessages = [];
     return result;
   }

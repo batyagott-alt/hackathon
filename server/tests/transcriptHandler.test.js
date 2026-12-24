@@ -1857,12 +1857,14 @@ test("does not reactivate a completed instruction from historical transcript IDs
   });
 
   const active = await handleTranscript(original);
-  const negated = await handleTranscript(
-    createTranscript(sessionId, {
-      text: "Please do not raise your hand."
-    })
-  );
-  assert.equal(negated.status, "NO_MATCH");
+  const prohibition = createTranscript(sessionId, {
+    text: "Please do not raise your hand."
+  });
+  const negated = await handleTranscript(prohibition);
+  assert.equal(negated.status, "CANCELLED");
+  assert.equal(negated.instructionId, active.instructionId);
+  assert.deepEqual(negated.transcriptIds, [original.transcriptId]);
+  assert.deepEqual(negated.cancellationTranscriptIds, [prohibition.transcriptId]);
   await assert.rejects(
     handleTranscript(
       createTranscript(sessionId, {
@@ -1874,7 +1876,10 @@ test("does not reactivate a completed instruction from historical transcript IDs
   const nextInstruction = await handleTranscript(replacement);
 
   assert.equal(nextInstruction.status, "MATCH");
-  assert.equal(nextInstruction.replacesInstructionId, active.instructionId);
+  assert.notEqual(nextInstruction.instructionId, active.instructionId);
+  assert.deepEqual(nextInstruction.transcriptIds, [replacement.transcriptId]);
+  assert.equal(nextInstruction.replacesInstructionId, undefined);
+  assert.equal(nextInstruction.cancelledInstruction, undefined);
   assert.equal(ai.getRequestCount(), 4);
 });
 

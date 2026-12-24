@@ -2,13 +2,18 @@
 
 ## Responsibilities
 
-The AI service analyzes conversation history and extracts the latest active,
-explicit instruction spoken by the dispatcher. It does not choose a media item,
-load the media catalog, or display media.
+Each analysis sends the conversation and eligible English catalog descriptions
+to DeepSeek in one request. The provider returns `status`, `text`, `transcriptIds`
+and `mediaId`. Only a grounded MATCH can carry a selection. A missing, null,
+ambiguous or unknown ID produces no visual. DeepSeek must abstain when the
+action has no unique match. The server checks catalog membership and exclusions,
+but cannot independently verify semantic equivalence.
 
-Developer 4 is responsible for matching the extracted text to the shared media
-catalog with a multilingual embedding model. A media match is only a proposal:
-dispatcher approval is required before any media is displayed.
+The selected record stays private to the validated result. The handler transfers
+it to the corresponding instruction after grounding and negation checks.
+The coordinator resolves it locally and requires dispatcher approval for all
+current media. Public result shapes are unchanged. No E5 fallback runs.
+A stale conversation can trigger a fresh analysis under the existing retry budget.
 
 ## Adaption provider configuration
 

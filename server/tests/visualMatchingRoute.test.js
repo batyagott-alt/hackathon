@@ -15,7 +15,7 @@ function postVisualMatch(port, text) {
       {
         hostname: "127.0.0.1",
         port,
-        path: "/api/visual-matching",
+        path: "/api/visual-match",
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -40,7 +40,7 @@ test("standalone matching never returns medical or dispatcher-required visuals",
   const app = express();
   app.use(express.json());
   app.use(
-    "/api/visual-matching",
+    "/api/visual-match",
     createVisualMatchingRouter({
       async matchVisualInstruction({ text }) {
         const requiresDispatcherApproval = text !== "legacy-demo";

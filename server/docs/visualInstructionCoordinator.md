@@ -10,7 +10,7 @@ active.
 
 The coordinator uses the existing transcript result's `sessionId` and
 `instructionId` to track one active visual instruction per room. It calls
-`visualMatchingService.matchVisualInstruction()` only for a valid `MATCH`.
+`mediaSelection.resolveSelection()` only for a valid `MATCH`.
 The same recognition result is published to the instruction TTS service with
 the same `instructionId`, `transcriptIds`, and text. A replacement ID is
 passed only when the previous TTS instruction remains active; canceled
@@ -30,7 +30,7 @@ to any other value outside demo deployments. Only a connected, authenticated
 - `visual:mode:get` — acknowledgement with the current mode.
 - `visual:mode:set` — `{ "mode": "automatic" | "controlled" }`.
 - `visual:approve` — `{ "instructionId": "..." }`, only for the current
-  pending proposal in controlled mode.
+  pending proposal in controlled mode or an approval-required proposal in automatic mode.
 - `visual:cancel` — `{ "instructionId": "..." }`, clears the current
   visualization and suppresses it for that instruction.
 
@@ -55,21 +55,18 @@ are blocked by default. A designated prototype deployment may set
 where a dispatcher must approve them. The dispatcher proposal and citizen
 display include a prominent warning that the visual is not clinically approved
 and for demonstration only. Medical prototype visuals are never displayed in
-automatic mode. The matcher excludes local catalog items whose media files are missing and
-logs their IDs. It refreshes its asynchronous media snapshot at most one second
-after a change, rather than synchronously probing every media file on each
-match. Catalog `doNotMatch` phrases exclude a candidate before ranking;
-ambiguous remaining candidates still fail closed at the configured margin.
-Catalog records whose media files are missing are retained in
-`server/data/deferredMediaCatalog.json` for metadata preservation, but only
-`server/data/mediaCatalog.json` is loaded by the matcher. Re-add deferred items
-only after their local media files are present and catalog integrity checks pass.
-Items marked `demoOnly` are not indexed unless
-`VISUAL_PROTOTYPE_DEMO_MODE=true`. Animation `recommendedPlayMode` metadata is
-preserved through the visual payload; SVG assets retain their native playback
-timing in the existing image viewer. The standalone `/api/visual-matching` route has no
-dispatcher approval step, so it only returns non-medical items that do not
-require dispatcher approval.
+automatic mode.
+
+The server reads the active catalog and checks local assets synchronously
+before requesting a selection and again before creating a proposal. It rejects
+duplicates, changed records, missing assets and matching `doNotMatch` phrases.
+Deferred entries in `server/data/deferredMediaCatalog.json` remain excluded.
+All 27 animations require prototype mode. The Israel-only AED locator remains
+eligible by default. All 28 items require dispatcher approval. SVG playback
+metadata and link restrictions come from the server catalog.
+
+The legacy `/api/visual-match` endpoint returns JSON null for valid free-text
+requests. The standalone demo explains the active-call requirement locally.
 
 The dispatcher also receives `visual:no-match` or `visual:unavailable` with
 `{ "sessionId": "...", "instructionId": "..." }` when the current instruction

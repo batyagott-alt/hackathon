@@ -443,7 +443,7 @@ function createInstructionCoordinator({
         sessionId,
         instructionId,
         text: result.text
-      });
+      }, result);
     } catch (error) {
       onMatchingError(error, { sessionId, instructionId });
       if (

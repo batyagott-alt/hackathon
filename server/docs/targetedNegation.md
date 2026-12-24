@@ -1,7 +1,8 @@
-# DeepSeek migration handoff
+# Targeted negation in the single-call workflow
 
-The patch changes two private functions in `server/services/transcriptHandler.js`.
-Public interfaces, socket events and `instructionCoordinator.js` are unchanged.
+The handler retains the provider result identity in `validatedAnalysis`.
+Media selection uses a separate WeakMap. A targeted cancellation invalidates
+the coordinator's pending proposal before it publishes the clear events.
 
 - `isCancellationGrounded` accepts optional `directSegments`. Its local
   `isNegated` check requires a direct prohibition of the entire normalized
@@ -35,10 +36,10 @@ for “פתח את הדלת”. The prohibition and the complete action must occ
 same clause. “Don't open the window, open the door” does not negate the door
 instruction. Only a grounded MATCH can propose a replacement.
 
-## Regression check from the repository root
+## Regression checks from the repository root
 
-`node --test server/tests/aiRecoveryAndNegation.test.js`
+`node --test server/tests/aiRecoveryAndNegation.test.js server/tests/singleCall.test.js`
 
-The bilingual cases use queued provider responses and an injected visual
-matcher. When replacing the matcher, keep the same observable assertions
-with a deterministic proposal fixture. No E5 model or provider key is needed.
+The bilingual tests inject a deterministic proposal. The single-call test
+uses the production resolver with mocked provider responses and checks both
+clear events, late approval rejection and zero embedding dependency loads.
