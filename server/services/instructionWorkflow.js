@@ -1,6 +1,6 @@
 const roomService = require("./roomService");
 const { cleanupSession, handleTranscript } = require("./transcriptHandler");
-const { matchVisualInstruction } = require("./visualMatchingService");
+const { resolveSelection } = require("./mediaSelection");
 const { createInstructionCoordinator } = require("./instructionCoordinator");
 
 let socketServer;
@@ -8,7 +8,7 @@ let socketServer;
 const coordinator = createInstructionCoordinator({
   handleTranscript,
   cleanupTranscriptSession: cleanupSession,
-  matchVisualInstruction,
+  matchVisualInstruction: resolveSelection,
   allowAutomaticMode: process.env.VISUAL_DEMO_MODE === "true",
   allowUnreviewedMedicalPrototypes:
     process.env.VISUAL_PROTOTYPE_DEMO_MODE === "true",

@@ -1,12 +1,12 @@
 const express = require("express");
-const { matchVisualInstruction } = require("../services/visualMatchingService");
 
 const router = express.Router();
 const MAX_ID_LENGTH = 128;
 const MAX_TEXT_LENGTH = 500;
 
 function createVisualMatchingRouter({
-  matchVisualInstruction: matchInstruction = matchVisualInstruction
+  // Free text has no grounded dispatcher selection or approval context.
+  matchVisualInstruction: matchInstruction = () => null
 } = {}) {
   const router = express.Router();
 
