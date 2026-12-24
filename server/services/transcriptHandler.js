@@ -296,6 +296,20 @@ function hasNegationCue(text) {
   ) || /(?:^|\s)אל\s+ת\p{L}+/u.test(normalizeNegationText(text));
 }
 
+// Only a standalone backchannel can be skipped on the dispatcher side.
+function isContextOnly(speaker, text) {
+  const normalized = normalizeNegationText(text).replace(/[.!?]+$/u, "").trim();
+  if (!normalized) return true;
+  if (speaker === "dispatcher") {
+    return /^(?:ok(?:ay)?|uh huh|mm hmm|thanks|thank you|i hear you|got it)$/u.test(normalized);
+  }
+  // A caller cannot issue a dispatcher instruction. Still invalidate the
+  // snapshot on objections, corrections, refusals and changes of situation.
+  const objection = /\b(?:no|not|never|cannot|\w+n't|cant|dont|wont|isnt|wasnt|didnt|couldnt|shouldnt|wouldnt|stop|cancel|withdraw|revoke|disregard|forget|wait|hold|wrong|instead|actually|correct(?:ion)?|meant|rather|change|different|unable|but|except|already|finished|done)\b/u;
+  const warning = /\b(?:unsafe|danger|help|emergency|worse|unconscious|bleeding|breathing|pain|collapsed|locked|blocked|fire|smoke)\b/u;
+  return !hasNegationCue(normalized) && !isExplicitCancellation(normalized) && !objection.test(normalized) && !warning.test(normalized);
+}
+
 function getNegatedInstructionScope(text, instructionText) {
   const source = normalizeNegationText(text);
   const instruction = normalizeNegationText(instructionText);
@@ -503,6 +517,7 @@ async function runAnalysisJob(sessionId, state, job) {
       job.currentRequestController = requestController;
 
       const analysisPromise = analyzeInstruction(sessionId, {
+        isContextOnly: message => job.contextOnly.has(message),
         groundingSegments,
         signal: requestController.signal,
         timeoutMs: remainingMs
@@ -627,6 +642,7 @@ function requestAnalysis(sessionId, state) {
 
     const job = {
       latestWaiter: waiter,
+      contextOnly: new WeakSet(),
       cancelled: false,
       deadlineAt: Date.now() + ANALYSIS_DEADLINE_MS,
       deadlineExceeded: false,
@@ -751,14 +767,15 @@ async function handleTranscript(transcript) {
     );
   }
 
-  state.revision += 1;
   if (!transcript.isFinal) {
+    if (!isContextOnly(speaker, transcript.text)) state.revision += 1;
     return createResult(sessionId, "INCOMPLETE", "INTERIM_EVENT_IGNORED");
   }
 
   const speakerBuffer = state.speakers[speaker];
   appendSegment(speakerBuffer, transcript);
   if (!transcript.speechFinal) {
+    if (!isContextOnly(speaker, speakerBuffer.text)) state.revision += 1;
     return createResult(
       sessionId,
       "INCOMPLETE",
@@ -791,7 +808,8 @@ async function handleTranscript(transcript) {
     return createResult(sessionId, "INCOMPLETE", "EMPTY_SPEECH_ENDPOINT");
   }
 
-  addMessage(sessionId, {
+  const contextOnly = state.analysisJob && isContextOnly(speaker, utteranceText);
+  const message = {
     speaker,
     text: utteranceText,
     language,
@@ -799,11 +817,19 @@ async function handleTranscript(transcript) {
     timestamp: transcript.timestamp,
     speechFinal: true,
     transcriptIds,
-    segments: completedSegments.map(({ transcriptId, text }) => ({
-      transcriptId,
-      text
-    }))
-  });
+    // Keep acknowledgements in context but never offer them as instruction sources.
+    segments: contextOnly && speaker === "dispatcher"
+      ? []
+      : completedSegments.map(({ transcriptId, text }) => ({ transcriptId, text }))
+  };
+  addMessage(sessionId, message);
+  if (contextOnly) {
+    state.analysisJob.contextOnly.add(message);
+    return createResult(sessionId, "INCOMPLETE",
+      speaker === "citizen" ? "AWAITING_DISPATCHER" : "CONTEXT_ONLY");
+  }
+
+  state.revision += 1;
   state.contextRevision += 1;
   state.analysisJob?.currentRequestController?.abort();
 

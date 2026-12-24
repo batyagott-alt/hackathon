@@ -16,13 +16,13 @@ const ENV_KEYS = [
 let sessionCounter = 0;
 let timestampCounter = Date.now();
 
-async function prepareTest(t) {
+async function prepareTest(t, mockTimeout = "1000") {
   const previousEnvironment = Object.fromEntries(
     ENV_KEYS.map((key) => [key, process.env[key]])
   );
   process.env.ADAPTION_API_KEY = "test-api-key";
   process.env.ADAPTION_MODEL = "test-model";
-  process.env.ADAPTION_TIMEOUT_MS = "1000";
+  process.env.ADAPTION_TIMEOUT_MS = mockTimeout;
 
   const sessionIds = new Set();
   t.after(async () => {
@@ -888,7 +888,7 @@ test("handleTranscript suppresses analysis results made stale by newer events", 
   assert.equal(result.text, undefined);
 });
 
-test("reanalyzes a pending dispatcher instruction after a citizen transcript arrives", async (t) => {
+test("reanalyzes a pending dispatcher instruction after a citizen objection", async (t) => {
   const { createSessionId } = await prepareTest(t);
   const sessionId = createSessionId();
   const instruction = "Please raise your hand.";
@@ -922,7 +922,7 @@ test("reanalyzes a pending dispatcher instruction after a citizen transcript arr
   const citizenResult = await handleTranscript(
     createTranscript(sessionId, {
       speaker: "citizen",
-      text: "I can hear you."
+      text: "I cannot hear you."
     })
   );
   resolveFirstResponse();
@@ -1442,7 +1442,7 @@ test("retries at most four times while conversation context keeps changing", asy
     await handleTranscript(
       createTranscript(sessionId, {
         speaker: "citizen",
-        text: `Citizen update ${attempt + 1}.`
+        text: `Correction ${attempt + 1}.`
       })
     );
     resolveResponse[attempt]({
@@ -1492,7 +1492,7 @@ test("performs one bounded recovery attempt against the latest context", async (
     }
 
     assert.ok(conversation.some(
-      (message) => message.speaker === "citizen" && message.text === "I am ready."
+      (message) => message.speaker === "citizen" && message.text === "I am not ready."
     ));
     return response;
   });
@@ -1510,7 +1510,7 @@ test("performs one bounded recovery attempt against the latest context", async (
   const citizenResult = await handleTranscript(
     createTranscript(sessionId, {
       speaker: "citizen",
-      text: "I am ready."
+      text: "I am not ready."
     })
   );
   resolveResponse[2]();
@@ -1691,7 +1691,7 @@ test("cleanup cancels a stale-context recovery request without another retry", a
   await firstRequestStarted.promise;
   await handleTranscript(createTranscript(sessionId, {
     speaker: "citizen",
-    text: "I heard you.",
+    text: "Wait, I misheard you.",
     transcriptId: `citizen-${sessionId}`
   }));
   await recoveryRequestStarted.promise;
@@ -1749,7 +1749,7 @@ test("continuous speech exhausts reanalysis without applying a stale suggestion"
   const citizenResult = await handleTranscript(
     createTranscript(sessionId, {
       speaker: "citizen",
-      text: "I am ready."
+      text: "I am not ready."
     })
   );
   resolveResponse[2]();
@@ -1757,7 +1757,7 @@ test("continuous speech exhausts reanalysis without applying a stale suggestion"
   const secondCitizenResult = await handleTranscript(
     createTranscript(sessionId, {
       speaker: "citizen",
-      text: "I am still ready."
+      text: "I am still not ready."
     })
   );
   resolveResponse[3]();
@@ -1813,7 +1813,7 @@ test("preserves rate-limit errors during stale-context recovery", async (t) => {
   await handleTranscript(
     createTranscript(sessionId, {
       speaker: "citizen",
-      text: "I am ready."
+      text: "I am not ready."
     })
   );
   resolveFirstResponse();
@@ -2345,4 +2345,110 @@ test("a cancelled instruction is not resurrected by a later identical instructio
   assert.equal(repeated.status, "MATCH");
   assert.notEqual(repeated.instructionId, active.instructionId);
   assert.equal(repeated.replacesInstructionId, undefined);
+});
+
+test("one minute of overlapping conversation allows 2.5s analyses to finish", async t => {
+  const { createSessionId } = await prepareTest(t, "5000");
+  const sessionId = createSessionId();
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10000 });
+  const requests = [];
+  let active = 0;
+  let aborted = 0;
+  t.mock.method(global, "fetch", async (_, { signal, body }) => {
+    const conversation = JSON.parse(JSON.parse(body).messages.at(-1).content).conversation;
+    requests.push(conversation);
+    assert.equal(++active, 1);
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, 2500);
+        signal.addEventListener("abort", () => {
+          clearTimeout(timer);
+          aborted++;
+          reject(new Error("aborted"));
+        }, { once: true });
+      });
+      return createAIResponse({ status: "MATCH", text: conversation.at(-1).text }, body);
+    } finally {
+      active--;
+    }
+  });
+  const results = [];
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  for (let round = 0; round < 12; round++) {
+    const text = round % 2 ? "Open the door." : "Raise your hand.";
+    const pending = handleTranscript(createTranscript(sessionId, { text }));
+    for (let tick = 1; tick <= 10; tick++) {
+      t.mock.timers.tick(500);
+      await flush();
+      await handleTranscript(createTranscript(sessionId, {
+        speaker: "citizen", text: tick % 2 ? "I can hear you." : "I am here in front."
+      }));
+      await flush();
+    }
+    results.push(await pending);
+  }
+  assert.deepEqual({
+    completed: results.filter(r => r.status === "MATCH").length,
+    incomplete: results.filter(r => r.status === "INCOMPLETE").length,
+    aborted,
+    requests: requests.length
+  }, { completed: 12, incomplete: 0, aborted: 0, requests: 12 });
+  assert.ok(requests[1].some(m => m.speaker === "citizen" && m.text === "I can hear you."));
+  assert.equal(results[1].replacesInstructionId, results[0].instructionId);
+});
+
+test("a citizen correction supersedes a late response even after ordinary speech", async t => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const event = createTranscript(sessionId);
+  const slow = createDeferred();
+  const ai = mockControlledAI(t, (messages, index) => {
+    if (!index) return slow.promise;
+    assert.equal(messages.at(-1).text, "No, I cannot do that.");
+    return { status: "NO_MATCH", text: null, transcriptIds: [] };
+  });
+  const pending = handleTranscript(event);
+  for (const text of ["Okay", "No, I cannot do that."]) {
+    await handleTranscript(createTranscript(sessionId, { speaker: "citizen", text }));
+  }
+  slow.resolve({ status: "MATCH", text: event.text, transcriptIds: [event.transcriptId] });
+  assert.equal((await pending).status, "NO_MATCH");
+  assert.equal(ai.getRequestCount(), 2);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});
+
+test("interim context and dispatcher acknowledgements cannot starve or ground an instruction", async t => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const event = createTranscript(sessionId);
+  const slow = createDeferred();
+  const ai = mockControlledAI(t, () => slow.promise);
+  const pending = handleTranscript(event);
+  for (let i = 0; i < 12; i++) {
+    await handleTranscript(createTranscript(sessionId, {
+      speaker: "citizen", text: "I hear", isFinal: false, speechFinal: false
+    }));
+    const ack = await handleTranscript(createTranscript(sessionId, { text: "Okay." }));
+    assert.equal(ack.reason, "CONTEXT_ONLY");
+  }
+  slow.resolve({ status: "MATCH", text: event.text, transcriptIds: [event.transcriptId] });
+  const result = await pending;
+  assert.equal(result.status, "MATCH");
+  assert.deepEqual(result.transcriptIds, [event.transcriptId]);
+  assert.equal(ai.getRequestCount(), 1);
+  assert.equal(getHistory(sessionId).length, 13);
+});
+
+test("a late match cannot cross a citizen negation fragment", async t => {
+  const { createSessionId } = await prepareTest(t);
+  const sessionId = createSessionId();
+  const event = createTranscript(sessionId);
+  const slow = createDeferred();
+  mockControlledAI(t, () => slow.promise);
+  const pending = handleTranscript(event);
+  await handleTranscript(createTranscript(sessionId, {
+    speaker: "citizen", text: "No,", speechFinal: false
+  }));
+  slow.resolve({ status: "MATCH", text: event.text, transcriptIds: [event.transcriptId] });
+  assert.equal((await pending).reason, "STALE_ANALYSIS");
 });

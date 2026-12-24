@@ -464,7 +464,11 @@ async function analyzeInstruction(sessionId, options = {}) {
   const historySnapshot = structuredClone(history);
 
   function ensureHistoryIsCurrent() {
-    if (!isDeepStrictEqual(historySnapshot, getHistory(sessionId))) {
+    const current = getHistory(sessionId);
+    // Never accept a change to the snapshot itself. Only the session scheduler
+    // can identify harmless messages appended while this request was running.
+    if (!isDeepStrictEqual(historySnapshot, current.slice(0, historySnapshot.length)) ||
+        current.slice(historySnapshot.length).some(message => !options.isContextOnly?.(message))) {
       throw new AIServiceError(
         "Conversation changed during AI analysis; discard the stale result.",
         "STALE_CONTEXT"
