@@ -1,3 +1,4 @@
+import { HangUpIcon } from "./CallIcons.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parseIceServers } from "../services/iceServers.js";
 import { VoiceCallSession } from "../services/voiceCallSession.js";
@@ -26,6 +27,7 @@ function VoiceCall({
   const sessionRef = useRef(null);
   const initialRoomStatus = useRef(roomStatus);
   const audioRef = useRef(null);
+  const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const [remoteStream, setRemoteStream] = useState(null);
   const [voiceStatus, setVoiceStatus] = useState("Waiting for peer");
   const [microphoneEnabled, setMicrophoneEnabled] = useState(false);
@@ -114,9 +116,7 @@ function VoiceCall({
     if (audioRef.current) {
       audioRef.current.srcObject = remoteStream;
       if (remoteStream) {
-        audioRef.current.play().catch(() => {
-          setError("Browser blocked audio playback. Press Play in the audio controls.");
-        });
+        audioRef.current.play().catch(() => setPlaybackBlocked(true));
       }
     }
   }, [remoteStream]);
@@ -135,13 +135,7 @@ function VoiceCall({
     if (!audioRef.current) {
       return;
     }
-    audioRef.current.play().catch(() => {
-      setError(
-        variant === "citizen"
-          ? "Audio playback is blocked. Try again."
-          : "Browser blocked audio playback. Press Play in the audio controls."
-      );
-    });
+    audioRef.current.play().catch(() => setPlaybackBlocked(true));
   }
 
   function toggleMute() {
@@ -177,11 +171,12 @@ function VoiceCall({
     return (
       <section className="dispatcher-call__voice" aria-label="Voice call controls">
         {feedback}
+        {remoteStream && playbackBlocked && <button className="call-play" type="button" onClick={requestRemotePlayback}>Play audio</button>}
         {remoteStream && (
           <audio
             ref={audioRef}
+            onPlaying={() => setPlaybackBlocked(false)}
             autoPlay
-            controls
             playsInline
             aria-label="Citizen audio"
           />
@@ -193,6 +188,7 @@ function VoiceCall({
           className="dispatcher-call__mute"
           type="button"
           onClick={() => microphoneEnabled ? toggleMute() : enableMicrophone()}
+          data-muted={muted && microphoneEnabled}
           disabled={microphoneDisabled}
         >
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -226,9 +222,11 @@ function VoiceCall({
     return (
       <section className="citizen-call__controls" aria-label="Call controls">
         {feedback}
+        {remoteStream && playbackBlocked && <button className="call-play" type="button" onClick={requestRemotePlayback}>Play audio</button>}
         {remoteStream && (
           <audio
             ref={audioRef}
+            onPlaying={() => setPlaybackBlocked(false)}
             autoPlay
             playsInline
             aria-label="Dispatcher audio"
@@ -238,6 +236,7 @@ function VoiceCall({
           className="citizen-call__control citizen-call__control--mute"
           type="button"
           onClick={() => microphoneEnabled ? toggleMute() : enableMicrophone()}
+          data-muted={muted && microphoneEnabled}
           disabled={microphoneDisabled}
           aria-label={microphoneLabel}
         >
@@ -255,12 +254,10 @@ function VoiceCall({
           type="button"
           onClick={onEndCall}
           disabled={!socket || isEnding}
-          aria-label="End call"
+          aria-label={isEnding ? "Ending call" : "End call"}
+          title="End call"
         >
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M4.6 14.5c4.4-3.1 10.4-3.1 14.8 0l1.2.9a1.6 1.6 0 0 1 .5 2l-1 2a1.6 1.6 0 0 1-1.8.8l-3.4-.8a1.6 1.6 0 0 1-1.2-1.5v-1a10 10 0 0 0-3.4 0v1a1.6 1.6 0 0 1-1.2 1.5l-3.4.8a1.6 1.6 0 0 1-1.8-.8l-1-2a1.6 1.6 0 0 1 .5-2l1.2-.9Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-          </svg>
-          <span>{isEnding ? "Ending…" : "End call"}</span>
+          <HangUpIcon />
         </button>
         {(error || iceConfig.error || !webRtcSupported) && (
           <p className="citizen-call__audio-error" role="alert">

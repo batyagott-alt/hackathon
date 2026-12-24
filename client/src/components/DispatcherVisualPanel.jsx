@@ -43,8 +43,8 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
     <section className="call-visual-panel dispatcher-visual-panel" aria-labelledby="dispatcher-visual-title">
       <div className="call-visual-panel__heading">
         <div>
-          <p className="eyebrow">CITIZEN VIEW</p>
-          <h3 id="dispatcher-visual-title">Citizen view</h3>
+          <p className="eyebrow">VISUAL ASSISTANCE</p>
+          <h3 id="dispatcher-visual-title">Caller preview</h3>
         </div>
         <label className="call-visual-panel__mode">
           <span>Display mode</span>
@@ -88,8 +88,12 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
           </>
         ) : (
           <p className="call-visual-panel__empty" role="status">
+            <svg width="42" height="42" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <rect x="8" y="2" width="16" height="28" rx="3" />
+              <path d="M14 26h4M5 15h8l2-4 3 9 2-5h7" />
+            </svg>
             {uncertain ? "Display status unconfirmed." : roomStatus === "active"
-              ? "No visual is currently shown to the citizen."
+              ? "No instructions on the caller's screen."
               : "Visuals are available while both participants are connected."}
           </p>
         )}
@@ -104,7 +108,9 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
             media={content}
             altText={content.text}
           />
-          {content.requiresDispatcherApproval ? (
+          {uncertain ? (
+            <p className="call-visual-panel__status">Display status unconfirmed.</p>
+          ) : content.requiresDispatcherApproval ? (
             <p className="call-visual-panel__status">
               Dispatcher approval is required before this visual can be shown.
             </p>

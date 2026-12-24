@@ -17,12 +17,11 @@ function TranscriptCard({
   onCancelInstruction
 }) {
   return (
-    <article className={`transcript-card ${item.isFinal ? 'is-final' : 'is-interim'}`}>
+    <article data-speaker={item.speaker} className={`transcript-card ${item.isFinal ? 'is-final' : 'is-interim'}`}>
       <div className="transcript-meta">
-        <span>{item.speaker === 'dispatcher' ? 'Dispatcher' : 'Citizen'}</span>
-        <span>English</span>
+        <span>{item.speaker === 'dispatcher' ? 'Dispatcher' : 'Caller'}</span>
         {typeof item.confidence === 'number' && (
-          <span>{Math.round(item.confidence * 100)}% recognition confidence</span>
+          <span>{Math.round(item.confidence * 100)}% confidence</span>
         )}
         <time>{formatTime(item.timestamp)}</time>
       </div>
@@ -110,8 +109,7 @@ function TranscriptPanel({
     <section className="panel transcript-panel" aria-labelledby="transcript-heading">
       <div className="panel-heading transcript-heading">
         <div>
-          <p className="eyebrow">Live conversation</p>
-          <h2 id="transcript-heading">Original transcript</h2>
+          <h2 id="transcript-heading">Conversation</h2>
         </div>
         <div className="transcript-actions">
           <button className="button button-quiet" type="button" onClick={copyTranscript} disabled={!finalText}>

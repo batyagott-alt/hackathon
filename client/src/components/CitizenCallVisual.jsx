@@ -1,3 +1,4 @@
+import { CallAvatar } from "./CallIcons.jsx";
 import CPRMonitor from "./CPRMonitor.jsx";
 import { useCallVisuals } from "../hooks/useCallVisuals.js";
 import { useCallCPRMonitor } from "../hooks/useCallCPRMonitor.js";
@@ -58,6 +59,7 @@ function CitizenCallVisual({
         </div>
       ) : (
         <p className="call-visual-panel__empty" role="status">
+            <CallAvatar active={roomStatus === "active"} dispatcher={true} />
           {roomStatus === "active"
             ? "Waiting for visual assistance"
             : "Waiting for call connection"}

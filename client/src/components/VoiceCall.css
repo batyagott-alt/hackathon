@@ -32,8 +32,8 @@
 }
 
 .voice-status.connected {
-  background: #e7f7ed;
-  color: #197342;
+  background: var(--accent-bg);
+  color: var(--accent);
 }
 
 .voice-panel .primary-button,
@@ -44,7 +44,7 @@
   border: 0;
   border-radius: 8px;
   background: var(--accent);
-  color: white;
+  color: var(--bg);
   font: inherit;
   font-size: 14px;
   font-weight: 650;
@@ -73,12 +73,12 @@
 }
 
 .audio-transmission-status.sending strong {
-  color: #197342;
+  color: var(--text-h);
 }
 
 .voice-error {
   margin-top: 12px;
-  color: #b42332;
+  color: #a4142c;
   font-size: 13px;
 }
 
@@ -105,10 +105,10 @@
   justify-content: center;
   gap: 9px;
   padding: 10px 14px;
-  border: 1px solid #dedee3;
+  border: 1px solid var(--border);
   border-radius: 17px;
-  color: #252529;
-  background: #fff;
+  color: var(--text-h);
+  background: var(--panel);
   cursor: pointer;
   font: inherit;
   font-size: 15px;
@@ -117,8 +117,8 @@
 }
 
 .citizen-call__control:hover:not(:disabled) {
-  border-color: #c7c7ce;
-  background: #fafafd;
+  border-color: var(--border);
+  background: var(--accent-bg);
 }
 
 .citizen-call__control:active:not(:disabled) {
@@ -137,20 +137,20 @@
 }
 
 .citizen-call__control--end {
-  border-color: #d94d55;
-  color: #fff;
-  background: #d94d55;
+  border-color: var(--border);
+  color: var(--text-h);
+  background: #da1c3c;
 }
 
 .citizen-call__control--end:hover:not(:disabled) {
-  border-color: #c63e47;
-  background: #c63e47;
+  border-color: var(--border);
+  background: #da1c3c;
 }
 
 .citizen-call__audio-error {
   grid-column: 1 / -1;
   margin: 0;
-  color: #a1343e;
+  color: #a4142c;
   font-size: 12px;
   line-height: 1.4;
   text-align: center;
@@ -178,9 +178,9 @@
   align-items: center;
   min-width: 0;
   max-width: 100%;
-  background: #fff4da;
-  color: #633600;
-  border: 1px solid #e5bc72;
+  background: #fff5e3;
+  color: #804609;
+  border: 1px solid var(--border);
   border-radius: .75rem;
   padding: .65rem 1rem;
   font: 600 14px/1.4 system-ui, sans-serif;
@@ -189,10 +189,159 @@
   flex-wrap: wrap;
 }
 .transcription-notice button {
-  color: white;
-  background: #633600;
+  color: var(--bg);
+  background: var(--accent);
   padding: .5rem;
   border: 0;
   border-radius: .4rem;
   cursor: pointer;
+}
+
+/* Shared phone controls and call identity */
+main:is(.dispatcher-call, .citizen-call) {
+  background: var(--bg);
+  color: var(--text-h);
+}
+
+.dispatcher-call .dispatcher-call__controls,
+.citizen-call .citizen-call__controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: fit-content;
+  max-width: calc(100% - 20px);
+  box-sizing: border-box;
+  padding: 9px 12px;
+  gap: 14px;
+  border: 1px solid var(--border);
+  background: var(--voice-panel);
+  border-radius: 38px;
+  box-shadow: 0 8px 28px #25233312;
+}
+.dispatcher-call .dispatcher-call__controls { margin-bottom: 14px; }
+.citizen-call .citizen-call__controls { flex-wrap: wrap; }
+.citizen-call__audio-error { flex-basis: 100%; }
+.dispatcher-call .dispatcher-call__voice { flex-wrap: wrap; justify-content: center; }
+.dispatcher-call .dispatcher-call__voice-status { padding-inline: 10px; font-weight: 600; }
+.dispatcher-call .dispatcher-call__voice-status.is-connected { color: var(--accent); }
+.call-play, .dispatcher-call .dispatcher-call__mute, .citizen-call .citizen-call__control--mute {
+  min-height: 50px;
+  padding-inline: 16px;
+  border-radius: 30px;
+  border: 0;
+  color: var(--bg);
+  background: var(--text-h);
+  font-size: 14px;
+  cursor: pointer;
+}
+:is(.dispatcher-call, .citizen-call) button[data-muted="true"] {
+  color: #804609;
+  background: #fff5e3;
+}
+.dispatcher-call .dispatcher-call__end, .citizen-call .citizen-call__control--end {
+  display: grid;
+  place-items: center;
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  min-height: 56px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #da1c3c;
+  color: white;
+  box-shadow: 0 5px 12px #da133438;
+}
+:is(.dispatcher-call__end,.citizen-call__control--end) svg {
+  width: 28px;
+  height: 28px;
+}
+:is(.dispatcher-call__controls,.citizen-call__controls) button:enabled:hover {
+  filter: brightness(.94);
+}
+.dispatcher-call .dispatcher-visual-panel__screen .call-visual-panel__empty,
+.citizen-call .call-visual-panel--compact .call-visual-panel__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  background: var(--voice-panel);
+  color: var(--text);
+  text-align: center;
+  container-type: size;
+}
+.call-identity {
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  color: var(--text-h);
+  font-size: clamp(18px, 2vw, 26px);
+  font-weight: 650;
+  letter-spacing: -.03em;
+}
+.call-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(52px, 25cqh, 108px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 10px 25px #25233312;
+  color: var(--bg);
+}
+.call-avatar svg { width: 58%; }
+.call-avatar::before, .call-avatar::after {
+  content: "";
+  position: absolute;
+  inset: -9%;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+}
+.call-avatar::after { inset: -18%; opacity: .55; }
+@container (height < 210px) {
+  .call-identity { display: none; }
+}
+.dispatcher-call .dispatcher-call__duration time, .citizen-call .citizen-call__timer time {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .call-avatar[data-active="true"]::before, .call-avatar[data-active="true"]::after {
+    animation: call-ring 3s ease-out infinite;
+  }
+  .call-avatar[data-active="true"]::after { animation-delay: -1.5s; }
+  .dispatcher-call__workspace, .citizen-call__content, .language-dialog[open] {
+    animation: call-arrive .34s ease-out;
+  }
+  :is(.dispatcher-call__controls,.citizen-call__controls) button {
+    transition: transform .18s ease, background .2s ease, filter .2s ease;
+  }
+  :is(.dispatcher-call__controls,.citizen-call__controls) button:enabled:hover { transform: translateY(-2px); }
+  :is(.dispatcher-call__controls,.citizen-call__controls) button:enabled:active { transform: scale(.94); }
+}
+@keyframes call-ring {
+  from { transform: scale(.9); opacity: .9; }
+  to { transform: scale(1.35); opacity: 0; }
+}
+@keyframes call-arrive {
+  from { opacity: .4; transform: translateY(7px); }
+}
+
+@media (max-width: 620px) {
+  .dispatcher-call .dispatcher-call__workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(260px, 1fr) minmax(300px, 1fr);
+    overflow-y: auto;
+  }
+  .dispatcher-call .dispatcher-call__controls {
+    margin-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  .citizen-call .citizen-call__controls, .dispatcher-call .dispatcher-call__controls {
+    gap: 8px;
+    padding: 7px 10px;
+  }
 }

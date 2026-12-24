@@ -104,10 +104,10 @@
   margin: 0;
   padding: 20px;
   place-items: center;
-  border: 1px solid #e4e4e8;
+  border: 1px solid var(--border);
   border-radius: 20px;
-  color: #77777d;
-  background: #fff;
+  color: var(--text);
+  background: var(--voice-panel);
   font-size: 14px;
   text-align: center;
 }

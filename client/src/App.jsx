@@ -1,3 +1,5 @@
+import CallSetup from "./components/CallSetup.jsx";
+import LiveAidLogo from "./components/LiveAidLogo.jsx";
 import CitizenPage from "./pages/CitizenPage.jsx";
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
@@ -151,48 +153,33 @@ function App() {
     ) : <main className={`app-shell${connectionInfo ? "" : " app-shell--landing"}`}>
       {!connectionInfo ? (
         <header className="app-header app-header--landing">
-          <div className="landing-brand" aria-label="LiveAid" dir="ltr">
-            <span className="landing-brand__icon" aria-hidden="true">
-              <svg viewBox="0 0 32 32" fill="none">
-                <path
-                  d="M3.5 16h6l3.2-7.5 5.2 15 3.2-7.5h7.4"
-                  stroke="currentColor"
-                  strokeWidth="1.45"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </span>
-            <span>liveaid.</span>
-          </div>
-          <h1>Call Management</h1>
+          <LiveAidLogo />
+          <span>Dispatcher workspace</span>
         </header>
       ) : (
         <header className="app-header">
-          <span className="brand-mark" aria-hidden="true">L</span>
+          <LiveAidLogo />
           <div>
-            <p className="eyebrow">LIVEAID</p>
             <h1>Call management</h1>
           </div>
         </header>
       )}
 
       {!connectionInfo ? (
-        <section className="panel create-panel landing-create-panel">
-          <p className="eyebrow">DISPATCHER</p>
-          <h2>Start a new call</h2>
+        <CallSetup>
           <button
-            className="primary-button landing-create-button"
+            className="landing-create-button"
             onClick={createRoom}
             disabled={status === "Creating room..."}
           >
             {status === "Creating room..." ? "Creating..." : "Create call"}
+            <span aria-hidden="true">&rarr;</span>
           </button>
           {status !== "Ready" && (
             <p className="status-line">Status: <strong>{status}</strong></p>
           )}
           {error && <p className="error-message" role="alert">{error}</p>}
-        </section>
+        </CallSetup>
       ) : (
         <section className="panel room-panel">
           <div className="room-heading">

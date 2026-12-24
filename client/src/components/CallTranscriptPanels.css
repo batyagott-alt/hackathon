@@ -56,7 +56,7 @@
 }
 
 .call-transcript-panels .button-secondary {
-  border-color: #d7d1ff;
+  border-color: var(--border);
   background: var(--accent-bg);
   color: var(--accent);
 }
@@ -95,7 +95,7 @@
 }
 
 .call-transcript-panels .transcript-card.is-interim {
-  background: #fafaff;
+  background: var(--accent-bg);
 }
 
 .call-transcript-panels .transcript-meta {
@@ -124,7 +124,7 @@
 }
 
 .call-transcript-panels .instruction-association {
-  border-left: 3px solid #d59a42;
+  border-left: 3px solid var(--border);
 }
 
 .call-transcript-panels .instruction-association p {
@@ -138,10 +138,10 @@
   justify-content: space-between;
   gap: 12px;
   padding: 11px 14px;
-  border: 1px solid #f1c8cc;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  color: #a3212d;
-  background: #fff6f6;
+  color: #a4142c;
+  background: #fff0f2;
   font-size: 14px;
 }
 
@@ -161,5 +161,27 @@
 
   .call-transcript-panels .transcript-card {
     padding: 14px 16px;
+  }
+}
+
+.call-transcript-panels dialog.language-dialog {
+  box-sizing: border-box;
+  width: min(620px, 94vw);
+  max-height: 85dvh;
+  margin: auto;
+  overflow: auto;
+  color: var(--text-h);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+dialog.language-dialog::backdrop {
+  background: #00151acc;
+}
+
+@media (max-width: 600px) {
+  .call-transcript-panels dialog.language-dialog .profile-form {
+    grid-template-columns: 1fr;
   }
 }

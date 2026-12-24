@@ -1,3 +1,5 @@
+import CallEnded from "./CallEnded.jsx";
+import LiveAidLogo from "./LiveAidLogo.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranscript } from "../hooks/useTranscript.js";
 import CitizenCallVisual from "./CitizenCallVisual.jsx";
@@ -43,7 +45,7 @@ function CitizenCallScreen({
     if (active && callStartedAt.current === null) {
       callStartedAt.current = Date.now();
     }
-    if (callStartedAt.current === null) {
+    if (!active || callStartedAt.current === null) {
       return undefined;
     }
 
@@ -55,77 +57,67 @@ function CitizenCallScreen({
     return () => window.clearInterval(timerId);
   }, [active, ended]);
 
+  if (ended) {
+    return <CallEnded duration={durationMs ? formatDuration(durationMs) : null} error={error} />;
+  }
+
   const connectionLabel = connected
-    ? "Live connection"
-    : ended
-      ? "Call ended"
-      : status === "Connection failed" || status === "Disconnected"
+    ? "Live"
+    : status === "Connection failed" || status === "Disconnected"
         ? "Connection lost"
-        : "Waiting to connect";
+        : "Connecting...";
 
   return (
     <main className="citizen-call" dir="ltr" lang="en">
       <header className="citizen-call__header">
         <div className="citizen-call__header-inner">
-          <div className="citizen-call__brand" aria-label="LiveAid" dir="ltr">
-            <span className="citizen-call__brand-icon" aria-hidden="true">
-              <svg viewBox="0 0 32 32" fill="none">
-                <path
-                  d="M3.5 16h6l3.2-7.5 5.2 15 3.2-7.5h7.4"
-                  stroke="currentColor"
-                  strokeWidth="1.45"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </span>
-            <span>liveaid.</span>
-          </div>
-          <div className={`citizen-call__connection${connected ? " is-live" : ""}`} role="status">
+          <LiveAidLogo />
+          <div className={`citizen-call__connection${connected ? " is-live" : ""}`}>
             <span className="citizen-call__connection-dot" aria-hidden="true" />
-            {connectionLabel}
+            <span role="status">{connectionLabel}</span>
+            {connected && <time>{formatDuration(durationMs)}</time>}
           </div>
         </div>
       </header>
 
       <div className="citizen-call__content">
-        <div className="citizen-call__timer" aria-label="Call duration">
-          <span className="citizen-call__timer-dot" aria-hidden="true" />
-          <time dir="ltr">{formatDuration(durationMs)}</time>
+        <div className="citizen-call__body">
+          <svg className="citizen-call__pulse" viewBox="0 0 200 76" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0 38H58L65 25 76 72 88 4 97 45 103 38H200" />
+            <path d="M0 38H58L65 25 76 72 88 4 97 45 103 38H200" className="pulse-tracer" pathLength="100" />
+          </svg>
+          <section className="citizen-call__sentence" aria-live="polite" aria-atomic="true">
+            {text ? (
+              <p dir="auto">{text}</p>
+            ) : (
+              <p className="citizen-call__waiting">
+                {connectionLabel === "Connection lost"
+                  ? connectionLabel
+                  : connected ? "Dispatcher connected" : "Reaching your dispatcher"}
+                <small>Keep your phone nearby.</small>
+              </p>
+            )}
+          </section>
+
+          {error && (
+            <p className="citizen-call__error" role="alert">
+              {error}
+            </p>
+          )}
+
+          <section className="citizen-call__visual" aria-label="Visual assistance">
+            {socket && room ? (
+              <CitizenCallVisual
+                socket={socket}
+                sessionId={room.sessionId}
+                roomStatus={room.status}
+                compact
+              />
+            ) : null}
+          </section>
         </div>
 
-        <section className="citizen-call__sentence" aria-live="polite" aria-atomic="true">
-          {text ? (
-            <p dir="auto">{text}</p>
-          ) : (
-            <p className="citizen-call__waiting">
-              Waiting for the dispatcher
-            </p>
-          )}
-        </section>
-
-        {error && (
-          <p className="citizen-call__error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <section className="citizen-call__visual" aria-label="Visual assistance">
-          {socket && room ? (
-            <CitizenCallVisual
-              socket={socket}
-              sessionId={room.sessionId}
-              roomStatus={room.status}
-              compact
-            />
-          ) : (
-            <p className="citizen-call__visual-waiting" role="status">
-              Connecting to your call…
-            </p>
-          )}
-        </section>
-
-        {socket && room && !ended ? (
+        {socket && room ? (
           <VoiceCall
             socket={socket}
             sessionId={room.sessionId}
@@ -137,9 +129,7 @@ function CitizenCallScreen({
           />
         ) : (
           <div className="citizen-call__ended" role="status">
-            {ended
-              ? "This call has ended"
-              : "Waiting for call connection"}
+            Waiting for call connection
           </div>
         )}
       </div>

@@ -1,0 +1,98 @@
+﻿.app-shell.app-shell--landing {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 100dvh;
+  padding: 0;
+}
+.app-shell--landing .app-header {
+  padding-inline: 6vw;
+  min-height: 76px;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 550;
+}
+.call-setup {
+  width: 100%;
+  margin: auto 0;
+  padding: clamp(40px, 10vh, 120px) 0;
+  color: var(--text-h);
+}
+.call-setup__row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  align-items: center;
+  gap: 6vw;
+  width: 84%;
+  margin: auto;
+}
+.call-setup h1 {
+  font-size: clamp(44px, 5.2vw, 95px);
+  letter-spacing: -.055em;
+  line-height: 1.04;
+  font-weight: 650;
+  margin: 22px 0;
+  text-wrap: balance;
+}
+.call-setup p {
+  color: var(--text);
+  margin: 0;
+  max-width: 47ch;
+  font-size: clamp(16px, 1.25vw, 21px);
+}
+.call-setup .call-setup__step {
+  font: 600 13px/1.5 var(--mono);
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: .09em;
+}
+.call-setup__actions { display: grid; gap: 12px; min-width: 0; }
+.call-setup__actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  border: 0;
+  border-radius: 8px;
+  min-height: 52px;
+  padding-inline: 24px;
+  background: var(--accent);
+  color: white;
+  cursor: pointer;
+  font: 600 16px var(--sans);
+}
+.call-setup__actions .landing-create-button { justify-self: end; padding: 0 30px; min-height: 60px; }
+.call-setup__actions button:hover { background: var(--accent-hover); }
+.call-setup__actions button:disabled { opacity: .55; cursor: wait; }
+.call-setup__actions label { font-weight: 600; font-size: 14px; }
+.call-setup__actions input {
+  width: 100%;
+  min-width: 0;
+  font: 14px var(--mono);
+  border: none;
+  border-bottom: 1px solid #acadb4;
+  padding: 12px 0;
+  color: var(--text);
+}
+.call-setup__actions > div { display: flex; gap: 10px; flex-wrap: wrap; }
+.call-setup__actions .cancel-invite { background: transparent; color: var(--text); padding-inline: 10px; font-weight: 500; }
+.call-setup__actions .cancel-invite:hover { background: var(--voice-panel); }
+.call-setup__actions [role=status] { min-height: 22px; font-size: 14px; }
+.call-setup .landing-pulse {
+  display: block;
+  margin-top: clamp(40px, 9vh, 100px);
+  width: 100%;
+  height: clamp(70px, 10vw, 160px);
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.landing-pulse path { vector-effect: non-scaling-stroke; }
+@media (max-width: 800px) {
+  .call-setup__row { grid-template-columns: 1fr; gap: 32px; }
+  .call-setup__actions .landing-create-button { justify-self: start; }
+  .call-setup__actions button { font-size: 14px; padding-inline: 14px; }
+  .app-shell--landing .app-header { font-size: 12px; }
+}

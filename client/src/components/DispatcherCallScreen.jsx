@@ -1,3 +1,7 @@
+import CallSetup from "./CallSetup.jsx";
+import CallEnded from "./CallEnded.jsx";
+import LiveAidLogo from "./LiveAidLogo.jsx";
+import { HangUpIcon } from "./CallIcons.jsx";
 import { useEffect, useRef, useState } from "react";
 import CallTranscriptPanels from "./CallTranscriptPanels.jsx";
 import DispatcherVisualPanel from "./DispatcherVisualPanel.jsx";
@@ -22,6 +26,18 @@ function DispatcherCallScreen({
 }) {
   const [durationMs, setDurationMs] = useState(0);
   const callStartedAt = useRef(null);
+  const [copyStatus, setCopyStatus] = useState("");
+  const invite = useRef(null);
+  const waiting = room?.status === "waiting" && joinUrl && !durationMs;
+  async function copyInvite() {
+    try {
+      await navigator.clipboard.writeText(joinUrl);
+      setCopyStatus("Link copied");
+    } catch {
+      invite.current?.select();
+      setCopyStatus("Select and copy the link manually.");
+    }
+  }
   const active = room?.status === "active";
   const ended = room?.status === "ended";
   const connected = Boolean(socket?.connected && active);
@@ -30,7 +46,7 @@ function DispatcherCallScreen({
     if (active && callStartedAt.current === null) {
       callStartedAt.current = Date.now();
     }
-    if (callStartedAt.current === null) return undefined;
+    if (!active || callStartedAt.current === null) return undefined;
 
     const updateDuration = () => setDurationMs(Date.now() - callStartedAt.current);
     updateDuration();
@@ -40,56 +56,45 @@ function DispatcherCallScreen({
 
   const connectionLabel = connected
     ? "Live connection"
-    : ended
-      ? "Call ended"
-      : status === "Connection failed" || status === "Disconnected"
+    : status === "Connection failed" || status === "Disconnected"
         ? "Connection lost"
         : "Waiting to connect";
 
   return (
-    <main className="dispatcher-call">
+    <main className="dispatcher-call" data-phase={ended ? "ended" : waiting ? "waiting" : "live"}>
       <header className="dispatcher-call__header">
         <div className="dispatcher-call__header-inner">
-          <div className="dispatcher-call__brand" aria-label="LiveAid" dir="ltr">
-            <span className="dispatcher-call__brand-icon" aria-hidden="true">
-              <svg viewBox="0 0 32 32" fill="none">
-                <path
-                  d="M3.5 16h6l3.2-7.5 5.2 15 3.2-7.5h7.4"
-                  stroke="currentColor"
-                  strokeWidth="1.45"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </span>
-            <span>liveaid.</span>
-          </div>
-          {joinUrl && (
-            <label className="dispatcher-call__invite" htmlFor="citizen-link">
-              <span>Citizen invite link</span>
-              <input
-                id="citizen-link"
-                readOnly
-                value={joinUrl}
-                onFocus={(event) => event.target.select()}
-              />
-            </label>
-          )}
-          <div className="dispatcher-call__metrics">
+          <LiveAidLogo />
+          {!ended && <div className="dispatcher-call__metrics">
             <div className={`dispatcher-call__connection${connected ? " is-live" : ""}`} role="status">
               <span className="dispatcher-call__dot" aria-hidden="true" />
               {connectionLabel}
             </div>
-            <div className="dispatcher-call__duration" aria-label="Call duration">
+            {!waiting && <div className="dispatcher-call__duration" aria-label="Call duration">
               <span>Duration</span>
               <time dir="ltr">{formatDuration(durationMs)}</time>
-            </div>
-          </div>
+            </div>}
+          </div>}
         </div>
       </header>
 
+      {waiting && (
+        <CallSetup waiting>
+          <label htmlFor="caller-link">Private invitation link</label>
+          <input id="caller-link" ref={invite} readOnly value={joinUrl} onFocus={event => event.target.select()} />
+          <div>
+            <button type="button" onClick={copyInvite}>Copy link</button>
+            <button className="cancel-invite" type="button" onClick={onEndCall} disabled={!socket || isEnding}>
+              {isEnding ? "Cancelling..." : "Cancel invitation"}
+            </button>
+          </div>
+          <span role="status">{copyStatus}</span>
+          {error && <p className="error-message" role="alert">{error}</p>}
+        </CallSetup>
+      )}
+      {ended && <CallEnded dispatcher duration={durationMs ? formatDuration(durationMs) : null} error={error} />}
       <div className="dispatcher-call__workspace">
-        <section className="dispatcher-call__transcript" aria-label="Conversation and language controls">
+        <section className="dispatcher-call__transcript" aria-label="Conversation transcript">
           {socket && room && (
             <CallTranscriptPanels
               key={`${room.sessionId}:dispatcher`}
@@ -99,7 +104,7 @@ function DispatcherCallScreen({
             />
           )}
         </section>
-        <section className="dispatcher-call__citizen" aria-label="Citizen view">
+        {!ended && <section className="dispatcher-call__citizen" aria-label="Citizen view">
           {socket && room && (
             <DispatcherVisualPanel
               key={`${room.sessionId}:${socket.id || "socket"}`}
@@ -108,11 +113,11 @@ function DispatcherCallScreen({
               roomStatus={room.status}
             />
           )}
-        </section>
+        </section>}
       </div>
 
-      <footer className="dispatcher-call__controls">
-        {socket && room && !ended ? (
+      {!ended && !waiting && <footer className="dispatcher-call__controls">
+        {socket && room && (
           <VoiceCall
             socket={socket}
             sessionId={room.sessionId}
@@ -120,24 +125,20 @@ function DispatcherCallScreen({
             roomStatus={room.status}
             variant="dispatcher"
           />
-        ) : (
-          <div className="dispatcher-call__ended" role="status">
-            {ended ? "This call has ended." : "Waiting for call connection."}
-          </div>
         )}
         <button
           className="dispatcher-call__end"
           type="button"
           onClick={onEndCall}
-          disabled={!socket || !room || ended || isEnding}
+          disabled={!socket || !room || isEnding}
+          aria-label={isEnding ? "Ending call" : "End call"}
+          title="End call"
         >
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M4.6 14.5c4.4-3.1 10.4-3.1 14.8 0l1.2.9a1.6 1.6 0 0 1 .5 2l-1 2a1.6 1.6 0 0 1-1.8.8l-3.4-.8a1.6 1.6 0 0 1-1.2-1.5v-1a10 10 0 0 0-3.4 0v1a1.6 1.6 0 0 1-1.2 1.5l-3.4.8a1.6 1.6 0 0 1-1.8-.8l-1-2a1.6 1.6 0 0 1 .5-2l1.2-.9Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-          </svg>
-          {isEnding ? "Ending call…" : "End call"}
+          <HangUpIcon />
+          <span>{isEnding ? "Ending..." : "End call"}</span>
         </button>
         {error && <p className="dispatcher-call__error" role="alert">{error}</p>}
-      </footer>
+      </footer>}
     </main>
   );
 }

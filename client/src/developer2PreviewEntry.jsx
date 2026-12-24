@@ -1,3 +1,4 @@
+import './palette.css'
 import { createRoot } from 'react-dom/client'
 import Developer2Preview from './Developer2Preview.jsx'
 

@@ -1,0 +1,48 @@
+:root {
+  --text: #565964;
+  --text-h: #202127;
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --voice-panel: #f4f5f7;
+  --border: #e4e5ea;
+  --accent: #c51634;
+  --accent-hover: #a20e28;
+  --accent-bg: #fff0f2;
+  --shadow: 0 12px 32px #25233312;
+  color-scheme: light;
+}
+
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+.pulse-tracer { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.landing-pulse, .citizen-call__pulse) path:first-child { opacity: .48; }
+  .pulse-tracer {
+    display: block;
+    stroke-dasharray: 26 100;
+    stroke-linecap: round;
+    animation: pulse-sweep 2.2s linear infinite;
+  }
+  @keyframes pulse-sweep {
+    from { stroke-dashoffset: 26; }
+    to { stroke-dashoffset: -100; }
+  }
+}
+
+.is-live :is(.dispatcher-call__dot, .citizen-call__connection-dot) {
+  width: 3px;
+  height: 16px;
+  margin-inline: 6px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: -5px 0 0 -0.5px var(--accent), 5px 0 0 -0.5px var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .is-live :is(.dispatcher-call__dot, .citizen-call__connection-dot) {
+    animation: live-bars 1.2s ease-in-out infinite alternate;
+  }
+  @keyframes live-bars {
+    from { transform: scaleY(.55); }
+    to { transform: scaleY(1); }
+  }
+}
