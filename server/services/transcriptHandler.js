@@ -348,19 +348,28 @@ function isExplicitCancellation(text) {
   );
 }
 
-function isCancellationGrounded(state, cancellationText) {
+function isCancellationGrounded(state, cancellationText, directSegments) {
   if (isExplicitCancellation(cancellationText)) return true;
   const activeText = normalizeNegationText(state.activeInstruction?.text || "")
     .replace(/^(?:(?:please|kindly)\s+|בבקשה\s+|נא\s+)/u, "")
     .replace(/[.!?؟׃]+$/u, "");
   if (!activeText) return false;
-  const source = joinSegments(getPendingGroundingSegments(state));
-  if (getNegatedInstructionScope(source, activeText) === "negated") return true;
+  const source = joinSegments(directSegments ?? getPendingGroundingSegments(state));
+  function isNegated(form) {
+    if (!directSegments) return getNegatedInstructionScope(source, form) === "negated";
+    // NO_MATCH requires a direct prohibition of the complete action in the latest utterance.
+    return normalizeNegationText(source).split(/(?:[.!;]+\s+|,\s*)/u).some(clause => {
+      const prohibition =
+        /^(?:(?:please|kindly|בבקשה|נא)\s+)?(?:don't|dont|do not|never|אל|לא)\s+(.+?)[.!]*$/u.exec(clause);
+      return prohibition?.[1] === form && getNegatedInstructionScope(clause, form) === "negated";
+    });
+  }
+  if (isNegated(activeText)) return true;
 
   const hebrewImperative = /^([\u05d0-\u05ea]{2,})(\s+[\u05d0-\u05ea].*)$/u.exec(activeText);
   if (hebrewImperative) {
     const negatedForm = `ת${hebrewImperative[1]}${hebrewImperative[2]}`;
-    return getNegatedInstructionScope(source, negatedForm) === "negated";
+    return isNegated(negatedForm);
   }
   return false;
 }
@@ -404,6 +413,17 @@ function applyAnalysisResult(sessionId, state, analysis) {
   }
 
   if (analysis.status === "NO_MATCH") {
+    const latest = state.pendingDispatcherMessages.at(-1)?.segments;
+    if (validatedAnalysis.has(analysis) && latest &&
+        isCancellationGrounded(state, "", latest)) {
+      state.pendingDispatcherMessages = [];
+      const result = cancelActiveInstruction(
+        sessionId, state, latest.map(segment => segment.transcriptId)
+      );
+      // Preserve provider recovery even though the grounded status changed.
+      validatedAnalysis.add(result);
+      return result;
+    }
     const reason = hasNegationCue(
       joinSegments(getPendingGroundingSegments(state))
     )

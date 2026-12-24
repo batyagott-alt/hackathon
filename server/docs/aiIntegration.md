@@ -116,7 +116,8 @@ The completed conversation message saved to `contextService` preserves both a
 
 - `MATCH`: an active, explicit dispatcher instruction was extracted. `text` is
   copied from dispatcher speech in its original language and wording.
-- `NO_MATCH`: no clear active dispatcher instruction exists; `text` is `null`.
+- `NO_MATCH`: the provider extracted no new instruction or cancellation.
+  `text` is `null`.
 - `INCOMPLETE`: the utterance appears semantically unfinished; `text` is
   `null`.
 - `CANCELLED`: the dispatcher explicitly canceled an instruction without
@@ -151,9 +152,19 @@ Each genuinely new instruction receives an `instructionId` generated with
 `crypto.randomUUID()`. Repeating the current instruction returns its existing
 ID. It does not create a new instruction identity.
 
-`NO_MATCH` and `INCOMPLETE` return `sessionId` and `status` only, with an
-optional diagnostic `reason`. Neither status cancels or replaces the active
-instruction.
+Final transcript results of `NO_MATCH` or `INCOMPLETE` contain `sessionId`,
+`status` and an optional diagnostic `reason`. Ordinary conversation and
+unrelated negation preserve the active instruction and its visual.
+
+The provider status can differ from the final transcript result. After
+session, revision and grounding checks, a validated provider `NO_MATCH`
+triggers cancellation if the latest dispatcher utterance directly prohibits
+the active action. The transcript layer returns `CANCELLED` with the original
+`instructionId` and the latest utterance's `cancellationTranscriptIds`.
+The existing cancellation flow clears the matching proposal. The server
+rejects late approval with `VISUAL_APPROVAL_NOT_AVAILABLE` and sends no
+`visual:display` for that attempt. Local shortcuts and stale responses
+cannot trigger this fallback.
 
 When a new instruction replaces the current one, the result contains the new
 instruction and a cancellation payload for the prior instruction:
@@ -289,8 +300,15 @@ results are not reported as provider failures.
 
 The system prompt treats Hebrew negative forms such as `אל תפתח את המחברת`
 and `נא לא לפתוח את המחברת` as prohibitions, not active positive instructions.
-They produce `NO_MATCH` unless the dispatcher is clearly canceling an already
-active instruction, in which case the result is `CANCELLED`.
+The provider may classify a prohibition as `CANCELLED` or `NO_MATCH`.
+For example, if `פתח את הדלת` is active, `אל תפתח את הדלת` cancels it even
+when the provider returns a validated `NO_MATCH`.
+
+The [targeted negation fallback](targetedNegation.md) requires a direct
+prohibition and the complete normalized active action in the same clause.
+Commas separate clauses. The fallback joins segments only within the latest
+dispatcher utterance and does not infer paraphrases or combine separate
+utterances. Only a grounded `MATCH` can propose a replacement.
 
 Negation is evaluated in relation to the proposed action rather than by a
 negative word anywhere in the utterance. For example, `There is no time, open

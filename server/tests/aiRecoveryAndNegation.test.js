@@ -417,6 +417,135 @@ for (const status of ["NO_MATCH", "CANCELLED"]) {
 // Issue 2: negation and cancellation
 // ---------------------------------------------------------------------------
 
+for (const [language, action, prohibition, other, conversation, replacement] of [
+  ["en", "Open the door.", "Don't open the door.", "Don't open the doorway.", "I can hear you.", "Raise your hand."],
+  ["he", "פתח את הדלת.", "אל תפתח את הדלת.", "אל תפתח את הדלת השנייה.", "אני שומע אותך.", "הרם את היד."]
+]) {
+  function setup(t) {
+    withAiEnvironment(t);
+    const scenario = createScenario(t, { language });
+    async function send(text, match) {
+      const tx = scenario.nextTranscript(text);
+      scenario.ai.push(match ? matchReply(tx, match) :
+        reply(JSON.stringify({ status: "NO_MATCH", text: null, transcriptIds: [] })));
+      return scenario.coordinator.processTranscript(tx);
+    }
+    return { ...scenario, send };
+  }
+
+  async function assertTargetedCancellation(t, text) {
+    const { send, coordinator, sessionId, emissions, ai, instructionResults } = setup(t);
+    const first = await send(action, action);
+    assert.equal(first.visualStatus, "pending");
+    const cancelled = await send(text);
+    assert.equal(cancelled.status, "CANCELLED");
+    assert.equal(cancelled.instructionId, first.instructionId);
+    assert.deepEqual(cancelled.cancellationTranscriptIds, [sessionId + "-tx-2"]);
+    assert.equal(instructionResults.at(-1).status, "CANCELLED");
+    await assert.rejects(coordinator.approve(sessionId, first.instructionId),
+      { code: "VISUAL_APPROVAL_NOT_AVAILABLE" });
+    assert.deepEqual(eventNames(emissions, "dispatcher"), ["visual:proposal", "visual:clear"]);
+    assert.deepEqual(eventNames(emissions, "citizen"), ["visual:clear"]);
+    for (const { payload } of emissions) assert.equal(payload.instructionId, first.instructionId);
+    assert.equal(ai.calls.length, 2);
+  }
+
+  test(language + ": targeted NO_MATCH cancels pending proposal and blocks stale approval",
+    t => assertTargetedCancellation(t, prohibition));
+
+  const [polite, mixed, unrelated, positive] = language === "en"
+    ? ["Please, don't open the door.", "Don't open the door, raise your hand instead.",
+       "Don't open the window, open the door.", "raise your hand instead."]
+    : ["בבקשה, אל תפתח את הדלת.", "אל תפתח את הדלת, הרם את היד במקום זאת.",
+       "אל תפתח את החלון, פתח את הדלת.", "הרם את היד במקום זאת."];
+
+  for (const text of [polite, mixed]) {
+    test(language + ": comma NO_MATCH cancels only the original proposal: " + text,
+      t => assertTargetedCancellation(t, text));
+  }
+
+  test(language + ": comma separates unrelated negation from the active action", async t => {
+    const { send, coordinator, sessionId, emissions } = setup(t);
+    const first = await send(action, action);
+    assert.equal((await send(unrelated)).status, "NO_MATCH");
+    await coordinator.approve(sessionId, first.instructionId);
+    assert.deepEqual(eventNames(emissions, "citizen"), ["visual:display"]);
+    assert.equal(emissions.at(-1).payload.instructionId, first.instructionId);
+  });
+
+  test(language + ": comma preserves a grounded positive MATCH", async t => {
+    const { send, emissions } = setup(t);
+    const first = await send(action, action);
+    const next = await send(mixed, positive);
+    assert.equal(next.visualStatus, "pending");
+    assert.equal(next.replacesInstructionId, first.instructionId);
+    assert.equal(next.text, positive);
+    assert.equal(emissions.at(-1).payload.instructionId, next.instructionId);
+  });
+
+  test(language + ": validated NO_MATCH recovers AI and cancels only the grounded action", async t => {
+    const { send, coordinator, emissions, ai, nextTranscript, sessionId } = setup(t);
+    const first = await send(action, action);
+    ai.push(httpFailure(503));
+    const failed = await coordinator.processTranscript(nextTranscript(conversation));
+    assert.equal(failed.reason, "AI_UNAVAILABLE");
+    const result = await send(prohibition + " " + replacement);
+    assert.equal(result.status, "CANCELLED");
+    assert.equal(result.instructionId, first.instructionId);
+    assert.deepEqual(result.cancellationTranscriptIds, [sessionId + "-tx-3"]);
+    assert.deepEqual(eventNames(emissions, "dispatcher"), [
+      "visual:proposal", "transcript:error", "transcript:recovered", "visual:clear"
+    ]);
+    assert.equal(emissions[1].payload.errorId, emissions[2].payload.errorId);
+    assert.equal(ai.calls.length, 3);
+  });
+
+  test(language + ": negating an older action cannot cancel the replacement", async t => {
+    const { send, coordinator, sessionId, emissions } = setup(t);
+    const first = await send(action, action);
+    const next = await send(replacement, replacement);
+    assert.notEqual(first.instructionId, next.instructionId);
+    assert.equal((await send(prohibition)).status, "NO_MATCH");
+    await coordinator.approve(sessionId, next.instructionId);
+    const displays = emissions.filter(entry => entry.event === "visual:display");
+    assert.deepEqual(displays.map(entry => entry.payload.instructionId), [next.instructionId]);
+  });
+
+  test(language + ": unrelated negation and conversation preserve the visual", async t => {
+    const { send, coordinator, sessionId, emissions } = setup(t);
+    const first = await send(action, action);
+    assert.equal((await send(other)).status, "NO_MATCH");
+    await coordinator.approve(sessionId, first.instructionId);
+    assert.equal((await send(conversation)).status, "NO_MATCH");
+    assert.deepEqual(eventNames(emissions, "citizen"), ["visual:display"]);
+    assert.equal(emissions.at(-1).payload.instructionId, first.instructionId);
+  });
+
+  test(language + ": mixed replacement survives delayed cancellation of the old proposal", async t => {
+    const { subscribeToVisualCallEvents } = await import("../../client/src/services/visualCallEvents.js");
+    const socket = new (require("node:events").EventEmitter)();
+    const { send, sessionId, emissions } = setup(t);
+    let pending;
+    t.after(subscribeToVisualCallEvents(socket, sessionId, "dispatcher", {
+      onProposal: proposal => { pending = proposal.instructionId; },
+      onClear: () => { pending = null; }
+    }));
+    const first = await send(action, action);
+    const next = await send(prohibition + " " + replacement, replacement);
+    assert.equal(next.visualStatus, "pending");
+    assert.equal(next.replacesInstructionId, first.instructionId);
+    const dispatcher = emissions.filter(entry => entry.role === "dispatcher");
+    for (const { event, payload } of dispatcher) {
+      if (event === "visual:proposal") socket.emit(event, payload);
+    }
+    assert.equal(pending, next.instructionId);
+    socket.emit("visual:clear", {
+      sessionId, instructionId: first.instructionId, reason: "instruction-cancelled"
+    });
+    assert.equal(pending, next.instructionId);
+  });
+}
+
 test("issue 2: negation with no active instruction stays NO_MATCH and changes nothing", async (t) => {
   withAiEnvironment(t);
   const scenario = createScenario(t);
