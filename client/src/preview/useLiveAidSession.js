@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore
@@ -11,7 +10,6 @@ import { useTranscript } from '../hooks/useTranscript.js'
 import { CPR_DEMO_MODE } from '../services/cprMonitorState.js'
 
 const PCM_CHUNK_BYTES = 3200
-const LANGUAGE_OPTIONS = ['en', 'es', 'fr', 'he', 'tr']
 const PREVIEW_SOCKET_URL = import.meta.env.VITE_LIVEAID_SOCKET_URL
   || 'http://127.0.0.1:3002'
 
@@ -94,15 +92,6 @@ export function useLiveAidSession(speaker, sessionId) {
     scope: sessionScope,
     message: ''
   })
-  const defaultProfile = useMemo(() => ({
-    sessionId,
-    profile: {
-      primaryLanguage: 'en',
-      supportedLanguages: ['en', 'fr', 'he']
-    }
-  }), [sessionId]).profile
-  const [profileInfo, setProfileInfo] = useState({ sessionId, profile: defaultProfile })
-  const profile = profileInfo.sessionId === sessionId ? profileInfo.profile : defaultProfile
   const connectionState = connectionInfo.scope === sessionScope
     ? connectionInfo.state
     : 'connecting'
@@ -111,7 +100,6 @@ export function useLiveAidSession(speaker, sessionId) {
     : ''
   const socketRef = useRef(null)
   const recordingRef = useRef(null)
-  const profileRef = useRef(defaultProfile)
   const sessionKeyRef = useRef('')
   const startedAtRef = useRef(0)
   const sequenceRef = useRef(0)
@@ -137,7 +125,6 @@ export function useLiveAidSession(speaker, sessionId) {
   useEffect(() => {
     const sessionKey = JSON.stringify([sessionId, speaker])
     sessionKeyRef.current = sessionKey
-    profileRef.current = defaultProfile
     const ownedSocket = io(PREVIEW_SOCKET_URL, {
       transports: ['websocket'],
       query: { sessionId, speaker, prototypeMode: CPR_DEMO_MODE }
@@ -148,16 +135,6 @@ export function useLiveAidSession(speaker, sessionId) {
     const handleConnect = () => {
       setConnectionState('connected')
       setPreviewError('')
-      if (speaker === 'dispatcher') {
-        ownedSocket.emit('language:profile', {
-          sessionId,
-          profile: profileRef.current
-        }, (response) => {
-          if (!response?.ok) {
-            setPreviewError(response?.message || 'The language profile could not be applied.')
-          }
-        })
-      }
     }
     const releaseCurrentRecording = () => {
       const recording = recordingRef.current
@@ -201,7 +178,7 @@ export function useLiveAidSession(speaker, sessionId) {
       if (socketRef.current === ownedSocket) socketRef.current = null
       if (sessionKeyRef.current === sessionKey) sessionKeyRef.current = ''
     }
-  }, [defaultProfile, sessionId, setConnectionState, setPreviewError, socketStore, speaker])
+  }, [sessionId, setConnectionState, setPreviewError, socketStore, speaker])
 
   useEffect(() => {
     if (!isRecording) return undefined
@@ -211,19 +188,6 @@ export function useLiveAidSession(speaker, sessionId) {
     )
     return () => clearInterval(timer)
   }, [isRecording])
-
-  const applyProfile = useCallback((nextProfile) => {
-    profileRef.current = nextProfile
-    setProfileInfo({ sessionId, profile: nextProfile })
-    const currentSocket = socketRef.current
-    if (speaker === 'dispatcher' && currentSocket?.connected) {
-      currentSocket.emit('language:profile', { sessionId, profile: nextProfile }, (response) => {
-        if (!response?.ok) {
-          setPreviewError(response?.message || 'The language profile could not be applied.')
-        }
-      })
-    }
-  }, [sessionId, setPreviewError, speaker])
 
   const startRecording = useCallback(async () => {
     const currentSocket = socketRef.current
@@ -385,12 +349,9 @@ export function useLiveAidSession(speaker, sessionId) {
     connectionState,
     isRecording,
     durationMs,
-    profile,
     error: previewError || transcript.error,
     clearError,
-    applyProfile,
     startRecording,
-    stopRecording,
-    languageOptions: LANGUAGE_OPTIONS
+    stopRecording
   }
 }

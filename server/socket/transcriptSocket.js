@@ -1,7 +1,6 @@
 "use strict";
 
 const { transcriptionService } = require("../services/transcriptionService");
-const { transcriptionLanguageCodes } = require("../services/languageService");
 const { translationService } = require("../services/translationService");
 const { ttsService } = require("../services/ttsService");
 const { instructionTtsService } = require("../services/instructionTtsService");
@@ -591,11 +590,10 @@ function registerTranscriptSocket(io, socket, options = {}) {
   }
 
   socket.on("transcription:settings", (callback) => {
-    const language = (process.env.DEEPGRAM_TRANSCRIPTION_LANGUAGE || "multi").trim();
     acknowledge(callback, {
-      language,
-      hintsEnabled: language === "multi" && process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED === "true",
-      codes: transcriptionLanguageCodes
+      language: "en",
+      hintsEnabled: false,
+      codes: ["en"]
     });
   });
 

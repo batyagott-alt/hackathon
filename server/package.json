@@ -5,8 +5,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "start": "node server.js",
-    "demo:en": "node --require ./dev/englishDemo.js server.js",
+    "start": "node --require ./dev/englishDemo.js server.js",
+    "demo:en": "npm start",
     "dev:audio-receiver": "node dev/audioReceiver.js",
     "test": "node --test"
   },

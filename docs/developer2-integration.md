@@ -1,17 +1,17 @@
-# LiveAid speech and language integration
+# LiveAid English speech integration
 
 The production server attaches transcript handling to the authenticated room
-Socket.IO connection. The production room UI now uses the same socket for voice,
-visual assistance, transcript, translation, language controls, and TTS.
+Socket.IO connection. English transcription and original transcript display
+serve both participants. Voice calls, visual assistance, and dispatcher
+instruction approval remain available.
 
 ## Production client wiring
 
 `client/src/App.jsx` passes its existing room socket, session ID, and
 authenticated role to `CallTranscriptPanels` while the room is active. The
-component creates one `useTranscript` instance and renders `TranscriptPanel`
-and `LanguageProfilePanel` for both roles. The dispatcher can update the
-language profile and approve/cancel instructions; the citizen sees transcripts,
-translations, and detected language state without dispatcher controls.
+component creates one `useTranscript` instance and renders the original English
+transcript for both roles. The dispatcher can approve/cancel instructions;
+translated transcript and language-profile controls are not shown.
 
 ```jsx
 <CallTranscriptPanels
@@ -23,9 +23,8 @@ translations, and detected language state without dispatcher controls.
 
 `useTranscript` subscribes only to the supplied socket; it does not create,
 connect, or disconnect a socket or microphone. Its listeners are removed on
-component cleanup. Dispatcher language profiles are sent through
-`language:profile` on initial connection, profile change, and reconnection.
-Citizen views do not send a profile.
+component cleanup. English is fixed on the server for both speakers; legacy
+profile and language-override messages cannot enable multilingual behavior.
 
 The existing actions preserve server approval requirements: translated speech
 uses the dispatcher's **Confirm and prepare speech** control, and instruction
@@ -37,16 +36,13 @@ these panels, and `/visual-demo` continues to use its standalone page.
 ## Production server services
 
 - `server/services/deepgramService.js` manages one active Nova-3 WebSocket
-  per session and speaker. `DEEPGRAM_TRANSCRIPTION_LANGUAGE` defaults to
-  `multi` for automatic language detection and switching. Set it to a
-  language code such as `he` to use a fixed language for both speakers.
-  The service sends 16 kHz mono Linear16 PCM with `interim_results=true`,
-  `smart_format=true`, and `endpointing=10` by default. Set
-  `DEEPGRAM_ENDPOINTING_MS` to a positive safe integer in milliseconds
-  to change the silence threshold for new streams. Invalid values reject
-  stream startup. The request omits `punctuate` and `vad_events`. Smart
-  formatting handles punctuation. No separate VAD events are requested.
-  With a fixed language, that code is used if a result lacks language metadata.
+  per session and speaker. Both streams use `language=en`,
+  `endpointing=150`, 16 kHz mono Linear16 PCM, `interim_results=true`, and
+  `smart_format=true`. The service enforces these settings, and `npm start`
+  preloads them before dotenv; old environment values cannot enable
+  multilingual detection or change endpointing. The request omits `punctuate`
+  and `vad_events`. Smart formatting handles punctuation. No separate VAD
+  events or language hints are requested.
 
   The instruction bridge waits 300 ms after a dispatcher speech endpoint.
   Further speech restarts the wait and adjacent final fragments are grouped
@@ -57,11 +53,7 @@ these panels, and `/visual-demo` continues to use its standalone page.
   The dispatcher receives scoped `citizen:transcription` notices for the
   citizen's stream. Retry controls operate on the local speaker only.
 
-  The profile panel reads the language mode and allowed codes via
-  `transcription:settings`. Spoken languages are optional dispatcher hints.
-  A missing or empty list leaves detection automatic in multilingual mode.
-  Hints require `DEEPGRAM_LANGUAGE_HINTS_ENABLED=true` and take effect on
-  the next stream. The client shows the hints sent when the stream opens.
+  `transcription:settings` reports English-only and no language hints.
   Reconnection notices use `transcription:connection`. The slow connection
   warning indicates at least three queued 100 ms chunks in the browser.
   It does not measure end-to-end latency.
@@ -85,15 +77,16 @@ An instruction match on a negated phrase fails even if later cancelled.
 Positive examples should produce one open-door match. Inspect the results
 manually for missing negation even if no visual was triggered. These four
 cases are a smoke test, not a general accuracy estimate.
-- `server/services/languageService.js` stabilizes language from final results,
-  supports dispatcher overrides, and assigns transcript IDs from one
-  service-wide counter. Duplicate final delivery reuses the original ID.
+- `server/services/languageService.js` fixes production routing to English and
+  assigns transcript IDs from one service-wide counter. Duplicate final
+  delivery reuses the original ID. No translation is requested in this mode.
 - `server/services/transcriptionService.js` coordinates the stream and
   language services. `subscribeTranscripts(listener, filters)` returns an
   unsubscribe function; `filters` can include `sessionId`, `speaker`, and
   `finalizedOnly`.
-- `server/services/translationService.js` and `ttsService.js` retain their
-  existing provider implementations and behavior.
+- `server/services/translationService.js` remains available for compatibility;
+  English-only production routing does not request translation. Voice calls
+  are separate from translated transcript display.
 - `server/services/instructionTtsService.js` isolates instruction lifecycle,
   translation matching, and instruction-specific TTS state.
 - `server/socket/transcriptSocket.js` validates participant context, routes
@@ -275,21 +268,15 @@ Production integration components:
 
 - `client/src/App.jsx` — owns the room socket and mounts the in-call panels.
 - `client/src/components/CallTranscriptPanels.jsx` and
-  `client/src/components/CallTranscriptPanels.css` — compose the transcript
-  and language UI around one hook instance.
-- `client/src/services/callLanguageProfile.js` — reapplies dispatcher profile
-  state on the existing socket after connection or reconnection.
+  `client/src/components/CallTranscriptPanels.css` — compose the original
+  transcript UI around one hook instance.
 - `client/src/hooks/useTranscript.js` — reusable hook for an existing socket.
 - `client/src/services/transcriptState.js` — session/speaker/stream-scoped
   interim state and bounded final transcript history.
-- `client/src/services/translationDisplayStatus.js` — user-facing translation
-  progress states without exposing provider diagnostics.
 - `client/src/services/instructionAudioPlayer.js` — instruction-only playback
   queue and cancellation.
-- `client/src/components/TranscriptPanel.jsx` — transcript, translation status,
-  and dispatcher-only instruction controls.
-- `client/src/components/LanguageProfilePanel.jsx` — language profile and
-  override UI.
+- `client/src/components/TranscriptPanel.jsx` — original transcript and
+  dispatcher-only instruction controls.
 - The listed `server/services/` and `server/socket/` modules above.
 
 Preview-only files:

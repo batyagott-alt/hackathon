@@ -5,7 +5,8 @@ const SPEAKERS = new Set(["dispatcher", "citizen"]);
 const MAX_BUFFERED_AUDIO_BYTES = 96000;
 const SHUTDOWN_TIMEOUT_MS = 5000;
 const CLOSE_STREAM_MESSAGE = JSON.stringify({ type: "CloseStream" });
-const LANGUAGE_HINTS_ENABLED_ENV = "DEEPGRAM_LANGUAGE_HINTS_ENABLED";
+const TRANSCRIPTION_LANGUAGE = "en";
+const ENDPOINTING_MS = "150";
 
 const connections = new Map();
 
@@ -326,25 +327,16 @@ function createTranscriptionConnection(
     throw new Error("DEEPGRAM_API_KEY is not configured.");
   }
 
-  // "multi" supports language switching. Set "he" for a fixed-Hebrew test.
-  const language = (process.env.DEEPGRAM_TRANSCRIPTION_LANGUAGE || "multi").trim();
-  if (!/^(multi|[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*)$/.test(language)) {
-    throw new Error("Invalid DEEPGRAM_TRANSCRIPTION_LANGUAGE.");
-  }
-  const endpointing = (process.env.DEEPGRAM_ENDPOINTING_MS ?? "10").trim();
-  if (!/^[1-9]\d*$/.test(endpointing) || !Number.isSafeInteger(Number(endpointing))) {
-    throw new Error("DEEPGRAM_ENDPOINTING_MS must be a positive integer in milliseconds.");
-  }
   const query = new URLSearchParams({
     model: "nova-3",
-    language,
+    language: TRANSCRIPTION_LANGUAGE,
     // The microphone sends headerless PCM, unlike the SDK radio example.
     encoding: "linear16",
     sample_rate: "16000",
     channels: "1",
     interim_results: "true",
     smart_format: "true",
-    endpointing
+    endpointing: ENDPOINTING_MS
   });
 
   // Preserve the existing options interface.
@@ -363,13 +355,7 @@ function createTranscriptionConnection(
         );
       }
 
-      if (
-        query.get("language") === "multi" &&
-        speaker === "dispatcher" &&
-        process.env[LANGUAGE_HINTS_ENABLED_ENV] === "true"
-      ) {
-        query.append("language_hint", languageHint.trim());
-      }
+      // English-only sessions never send language hints.
     }
   }
 
@@ -392,7 +378,7 @@ function createTranscriptionConnection(
       : null,
     sessionId,
     speaker,
-    fixedLanguage: language === "multi" ? null : language,
+    fixedLanguage: TRANSCRIPTION_LANGUAGE,
     socket,
     callbacks,
     audioBuffer: [],

@@ -215,6 +215,12 @@ function getCommunicationLanguage(speakerState) {
 
 function createLanguageService(options = {}) {
   const thresholds = normalizeStabilizationOptions(options);
+  const fixedLanguage = options.fixedLanguage === undefined
+    ? null
+    : normalizeLanguageCode(options.fixedLanguage);
+  if (options.fixedLanguage !== undefined && !fixedLanguage) {
+    throw new TypeError("fixedLanguage must be a valid language code.");
+  }
   const maxPendingUtterances = options.maxPendingUtterances === undefined
     ? DEFAULT_MAX_PENDING_UTTERANCES
     : options.maxPendingUtterances;
@@ -241,7 +247,13 @@ function createLanguageService(options = {}) {
     if (!session) {
       session = {
         sessionId,
-        dispatcherProfile: null,
+        dispatcherProfile: fixedLanguage
+          ? {
+            primaryLanguage: fixedLanguage,
+            supportedLanguages: [fixedLanguage],
+            transcriptionLanguages: []
+          }
+          : null,
         speakers: new Map(),
         pendingUtterances: new Map(),
         latestUtterances: new Map(),
@@ -260,6 +272,9 @@ function createLanguageService(options = {}) {
     let speakerState = session.speakers.get(speaker);
     if (!speakerState) {
       speakerState = createSpeakerState();
+      if (fixedLanguage) {
+        speakerState.manualOverride = fixedLanguage;
+      }
       session.speakers.set(speaker, speakerState);
     }
     return speakerState;
@@ -582,7 +597,26 @@ function createLanguageService(options = {}) {
 
   function setDispatcherProfile(sessionId, profile) {
     const session = getSession(sessionId);
-    session.dispatcherProfile = normalizeDispatcherProfile(profile);
+    const normalized = normalizeDispatcherProfile(profile);
+    if (
+      fixedLanguage &&
+      (
+        !languagesMatch(normalized.primaryLanguage, fixedLanguage) ||
+        normalized.supportedLanguages.some(
+          (language) => !languagesMatch(language, fixedLanguage)
+        ) ||
+        normalized.transcriptionLanguages.length > 0
+      )
+    ) {
+      throw new TypeError("This session supports English only.");
+    }
+    session.dispatcherProfile = fixedLanguage
+      ? {
+        primaryLanguage: fixedLanguage,
+        supportedLanguages: [fixedLanguage],
+        transcriptionLanguages: []
+      }
+      : normalized;
     const pendingUpdates = reevaluatePending(session);
     const latestUpdates = reevaluateLatestUtterances(session);
     const emittedIds = new Set();
@@ -612,7 +646,7 @@ function createLanguageService(options = {}) {
       );
     }
 
-    if (speaker === "citizen") {
+    if (fixedLanguage || speaker === "citizen") {
       return [];
     }
 
@@ -636,7 +670,9 @@ function createLanguageService(options = {}) {
     const speakerState = getSpeakerState(session, speaker);
     const originalText = typeof transcription.text === "string" ? transcription.text : "";
     const meaningful = hasMeaningfulText(originalText);
-    const detectedLanguage = meaningful ? detectLanguage(transcription) : null;
+    const detectedLanguage = meaningful
+      ? fixedLanguage || detectLanguage(transcription)
+      : null;
     const isFinal = transcription.isFinal === true;
     const streamId = typeof transcription.streamId === "string"
       ? transcription.streamId
@@ -741,6 +777,14 @@ function createLanguageService(options = {}) {
   function overrideLanguage(sessionId, speaker, language) {
     const session = getSession(sessionId);
     const speakerState = getSpeakerState(session, speaker);
+    if (
+      fixedLanguage &&
+      language !== null &&
+      !(typeof language === "string" && language.trim() === "") &&
+      !languagesMatch(language, fixedLanguage)
+    ) {
+      throw new TypeError("This session supports English only.");
+    }
     if (language === null || (typeof language === "string" && language.trim() === "")) {
       speakerState.manualOverride = null;
     } else {

@@ -1,19 +1,20 @@
 # English hackathon demo
 
-From the repository root, start the demo server with
+From the repository root, start the server with
 
 ```sh
-cd server
-npm run demo:en
+npm --prefix server start
 ```
 
-The preload sets `DEEPGRAM_ENDPOINTING_MS=150` and
-`DEEPGRAM_TRANSCRIPTION_LANGUAGE=en` for both participants in this process.
-It overrides those two settings even if the shell or local environment file
-specifies other values. Start the client as usual. To return to the normal
-configuration, stop the demo server and run `npm start`. The existing defaults
-remain `multi` and 10 ms, with fixed Hebrew (`he`) and other language options
-still available. No environment file edits are needed.
+Both dispatcher and citizen Deepgram streams use Nova-3 English
+(`language=en`) with `endpointing=150`. `npm start` preloads those settings
+before dotenv; the transcription service also enforces them directly. Legacy
+environment values such as `DEEPGRAM_TRANSCRIPTION_LANGUAGE=multi`,
+`DEEPGRAM_TRANSCRIPTION_LANGUAGE=he`, `DEEPGRAM_ENDPOINTING_MS=10`, or
+`DEEPGRAM_LANGUAGE_HINTS_ENABLED=true` cannot switch the service away from
+English or change endpointing. No translation is requested in this submission;
+the original English transcript remains visible. Configure `DEEPGRAM_API_KEY`
+in the server environment as usual.
 
 ## Recorded comparison
 

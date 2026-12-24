@@ -35,7 +35,8 @@ function isMeaningfulTranscript(text) {
 
 function createTranscriptionService(options = {}) {
   const provider = options.deepgramService || deepgramService;
-  const languageService = options.languageService || createLanguageService();
+  const languageService = options.languageService
+    || createLanguageService({ fixedLanguage: "en" });
   const events = new EventEmitter();
   const streams = new Map();
   const streamStarts = new Map();
@@ -49,9 +50,6 @@ function createTranscriptionService(options = {}) {
   if (!Number.isInteger(maxTranscriptHistory) || maxTranscriptHistory < 1) {
     throw new TypeError("maxTranscriptHistory must be a positive integer.");
   }
-  const languageHintsEnabled = options.languageHintsEnabled === undefined
-    ? process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED === "true"
-    : options.languageHintsEnabled === true;
 
   function reportSubscriberError(error, payload) {
     events.emit("subscriber:error", {
@@ -186,9 +184,7 @@ function createTranscriptionService(options = {}) {
       });
       streams.set(key, stream);
 
-      const languageHints = languageHintsEnabled && speaker === "dispatcher"
-        ? languageService.getDeepgramLanguageHints(sessionId, speaker)
-        : [];
+      const languageHints = [];
 
       try {
         provider.createTranscriptionConnection(sessionId, speaker, {
