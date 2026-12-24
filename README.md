@@ -2,6 +2,9 @@
 
 ## Run locally
 
+For the English hackathon demo, run `npm run demo:en` in `server` in place
+of `npm start`. See the [demo settings and measured limitations](server/docs/englishDemo.md).
+
 1. Start the server: `cd server`, then `npm start`.
 2. In another terminal, start the client: `cd client`, then `npm run dev`.
 3. Open the Vite URL, create a call, and open the citizen join link in a second browser window.

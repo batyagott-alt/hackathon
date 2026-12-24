@@ -20,17 +20,17 @@ const coordinator = createInstructionCoordinator({
       throw new Error("The Socket.IO server has not been attached.");
     }
     const sockets = await socketServer.in(sessionId).fetchSockets();
-    if (!shouldDeliver()) {
-      return;
-    }
+    let sent = false;
     for (const socket of sockets) {
       if (!shouldDeliver()) {
-        return;
+        break;
       }
       if (socket.data.participant?.role === role) {
         socket.emit(event, payload);
+        sent = true;
       }
     }
+    return sent;
   }
 });
 

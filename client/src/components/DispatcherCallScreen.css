@@ -176,8 +176,7 @@
   padding: 13px 18px;
 }
 
-.dispatcher-call__transcript .call-transcript-panels .transcript-heading h2,
-.dispatcher-call__transcript .call-transcript-panels .language-panel h2 {
+.dispatcher-call__transcript .call-transcript-panels .transcript-heading h2 {
   font-size: 17px;
 }
 
@@ -193,67 +192,6 @@
 
 .dispatcher-call__transcript .call-transcript-panels .transcript-card {
   padding: 12px 18px;
-}
-
-.dispatcher-call__transcript .call-transcript-panels .language-panel {
-  padding: 12px 16px;
-  border-radius: 16px;
-}
-
-.dispatcher-call__transcript .call-transcript-panels .profile-form {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: end;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.dispatcher-call__transcript .call-transcript-panels .profile-form label,
-.dispatcher-call__transcript .call-transcript-panels .override-control {
-  min-width: 0;
-  gap: 4px;
-  font-size: 11px;
-}
-
-.dispatcher-call__transcript .call-transcript-panels .profile-form select,
-.dispatcher-call__transcript .call-transcript-panels .profile-form input,
-.dispatcher-call__transcript .call-transcript-panels .override-control select {
-  min-height: 32px;
-  padding: 4px 8px;
-  font-size: 12px;
-}
-
-.dispatcher-call__transcript .call-transcript-panels .profile-form button {
-  min-height: 32px;
-  padding-inline: 8px;
-  font-size: 11px;
-}
-
-.dispatcher-call__transcript .call-transcript-panels .language-states {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.dispatcher-call__transcript .call-transcript-panels .language-state {
-  grid-template-columns: 1fr auto;
-  gap: 2px 6px;
-  padding: 6px 8px;
-  font-size: 11px;
-}
-
-.dispatcher-call__transcript .call-transcript-panels .language-state strong {
-  font-size: 11px;
-}
-
-.dispatcher-call__transcript .call-transcript-panels .language-state small {
-  font-size: 10px;
-}
-
-.dispatcher-call__transcript .call-transcript-panels .override-control {
-  grid-template-columns: minmax(100px, 1fr) minmax(110px, 180px);
-  align-items: center;
-  margin-top: 7px;
-  padding-top: 7px;
 }
 
 .dispatcher-call__citizen .dispatcher-visual-panel {
@@ -531,13 +469,6 @@
     gap: 10px;
   }
 
-  .dispatcher-call__transcript .call-transcript-panels .profile-form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .dispatcher-call__transcript .call-transcript-panels .profile-form button {
-    justify-self: start;
-  }
 }
 
 @media (max-width: 620px) {
@@ -564,22 +495,6 @@
 
   .dispatcher-call__transcript .call-transcript-panels .transcript-card {
     padding: 9px 10px;
-  }
-
-  .dispatcher-call__transcript .call-transcript-panels .language-panel {
-    padding: 9px;
-  }
-
-  .dispatcher-call__transcript .call-transcript-panels .profile-form {
-    grid-template-columns: 1fr;
-  }
-
-  .dispatcher-call__transcript .call-transcript-panels .language-states {
-    grid-template-columns: 1fr;
-  }
-
-  .dispatcher-call__transcript .call-transcript-panels .override-control {
-    grid-template-columns: 1fr;
   }
 
   .dispatcher-call__citizen .dispatcher-visual-panel {

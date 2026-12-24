@@ -26,8 +26,7 @@
   border-bottom: 1px solid var(--border);
 }
 
-.call-transcript-panels .transcript-heading h2,
-.call-transcript-panels .language-panel h2 {
+.call-transcript-panels .transcript-heading h2 {
   margin: 0;
   font-size: 20px;
 }
@@ -86,8 +85,7 @@
   font-weight: 650;
 }
 
-.call-transcript-panels .transcript-empty small,
-.call-transcript-panels .muted-copy {
+.call-transcript-panels .transcript-empty small {
   color: var(--text);
 }
 
@@ -100,9 +98,7 @@
   background: #fafaff;
 }
 
-.call-transcript-panels .transcript-meta,
-.call-transcript-panels .routing-note,
-.call-transcript-panels .audio-result {
+.call-transcript-panels .transcript-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -120,8 +116,6 @@
   white-space: pre-wrap;
 }
 
-.call-transcript-panels .routing-note,
-.call-transcript-panels .translation-result,
 .call-transcript-panels .instruction-association {
   margin-top: 12px;
   padding: 11px;
@@ -129,94 +123,14 @@
   background: var(--bg);
 }
 
-.call-transcript-panels .translation-result {
-  border-left: 3px solid var(--accent);
-}
-
 .call-transcript-panels .instruction-association {
   border-left: 3px solid #d59a42;
 }
 
-.call-transcript-panels .translation-result p,
 .call-transcript-panels .instruction-association p {
   margin: 6px 0 10px;
 }
 
-.call-transcript-panels .audio-result {
-  margin-top: 10px;
-}
-
-.call-transcript-panels .audio-result audio {
-  width: min(280px, 100%);
-}
-
-.call-transcript-panels .language-panel {
-  padding: 22px;
-}
-
-.call-transcript-panels .role-pill {
-  padding: 5px 9px;
-  border-radius: 99px;
-  background: var(--accent-bg);
-  color: var(--accent);
-  font-size: 12px;
-}
-
-.call-transcript-panels .profile-form,
-.call-transcript-panels .language-states {
-  display: grid;
-  gap: 12px;
-  margin-top: 18px;
-}
-
-.call-transcript-panels .profile-form label,
-.call-transcript-panels .override-control {
-  display: grid;
-  gap: 6px;
-  color: var(--text);
-  font-size: 13px;
-}
-
-.call-transcript-panels .profile-form select,
-.call-transcript-panels .profile-form input,
-.call-transcript-panels .override-control select {
-  width: 100%;
-  min-height: 38px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--panel);
-  color: var(--text-h);
-  font: inherit;
-}
-
-.call-transcript-panels .profile-form button {
-  justify-self: start;
-}
-
-.call-transcript-panels .language-state {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
-  padding: 10px;
-  border-radius: 8px;
-  background: var(--bg);
-}
-
-.call-transcript-panels .language-state strong {
-  color: var(--text-h);
-  text-align: right;
-}
-
-.call-transcript-panels .language-state small {
-  grid-column: 1 / -1;
-}
-
-.call-transcript-panels .override-control {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
-}
 
 .call-transcript-error {
   display: flex;

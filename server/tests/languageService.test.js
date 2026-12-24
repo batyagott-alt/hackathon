@@ -307,6 +307,34 @@ test("pending utterances and duplicate-final records stay bounded", () => {
     maxPendingUtterances: 2,
     maxFinalDedupeEntries: 2
   });
+
+  test("fixed English mode keeps source transcripts and rejects multilingual controls", () => {
+    const service = createLanguageService({ fixedLanguage: "en" });
+    const result = service.updateTranscription(
+      "english-only",
+      "citizen",
+      finalTranscript("Open the door.", "he", {
+        words: [{ language: "he" }]
+      })
+    );
+
+    assert.equal(result.originalText, "Open the door.");
+    assert.equal(result.detectedLanguage, "en");
+    assert.equal(result.routing.status, "original_supported");
+    assert.equal(result.routing.translationRequired, false);
+    assert.deepEqual(service.getDeepgramLanguageHints("english-only", "dispatcher"), []);
+    assert.throws(
+      () => service.setDispatcherProfile("english-only", {
+        primaryLanguage: "he",
+        supportedLanguages: ["he"]
+      }),
+      /English only/
+    );
+    assert.throws(
+      () => service.overrideLanguage("english-only", "citizen", "he"),
+      /English only/
+    );
+  });
   setProfile(service, "bounded-state", "en", ["en"]);
 
   const results = [0, 1, 2].map((index) => service.updateTranscription(

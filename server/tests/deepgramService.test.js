@@ -118,101 +118,80 @@ test("connection resets preserve queued PCM and stop after three retries", (t) =
   assert.equal(closed.length, 1);
 });
 
-test("endpointing defaults to 10, accepts millisecond overrides and rejects invalid input", t => {
+test("English transcription and 150 ms endpointing ignore legacy environment overrides", t => {
   const saved = { ...process.env };
   t.after(() => {
-    for (const key of ["DEEPGRAM_API_KEY", "DEEPGRAM_ENDPOINTING_MS"]) {
+    for (const key of [
+      "DEEPGRAM_API_KEY",
+      "DEEPGRAM_TRANSCRIPTION_LANGUAGE",
+      "DEEPGRAM_ENDPOINTING_MS",
+      "DEEPGRAM_LANGUAGE_HINTS_ENABLED"
+    ]) {
       if (saved[key] === undefined) delete process.env[key];
       else process.env[key] = saved[key];
     }
   });
   process.env.DEEPGRAM_API_KEY = "mock";
-  delete process.env.DEEPGRAM_ENDPOINTING_MS;
-  const open = () => deepgramService.createTranscriptionConnection("timing", "dispatcher", {});
-  for (const value of [undefined, "150", "300"]) {
-    if (value) process.env.DEEPGRAM_ENDPOINTING_MS = value;
-    const socket = open();
-    const query = new URL(socket.url).searchParams;
-    assert.equal(query.get("endpointing"), value || "10");
-    assert.equal(query.get("interim_results"), "true");
-    closeMockConnection("timing", "dispatcher", socket);
-  }
-  for (const value of ["", "-1", "0", "1.5", "10ms", "9007199254740992"]) {
-    process.env.DEEPGRAM_ENDPOINTING_MS = value;
-    assert.throws(open, /DEEPGRAM_ENDPOINTING_MS/);
-  }
-});
-
-test("language hints are opt-in and citizens remain in automatic detection mode", () => {
-  const originalApiKey = process.env.DEEPGRAM_API_KEY;
-  const originalHintsFlag = process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED;
-  process.env.DEEPGRAM_API_KEY = "test-only-mock-key";
-  delete process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED;
-  try {
-    const defaultDispatcherSocket = deepgramService.createTranscriptionConnection(
-      "default-session",
-      "dispatcher",
+  process.env.DEEPGRAM_TRANSCRIPTION_LANGUAGE = "multi";
+  process.env.DEEPGRAM_ENDPOINTING_MS = "10";
+  process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED = "true";
+  for (const speaker of ["dispatcher", "citizen"]) {
+    const socket = deepgramService.createTranscriptionConnection(
+      `timing-${speaker}`,
+      speaker,
       {},
       { languageHints: ["en", "fr", "he"] }
     );
-    assert.deepEqual(Object.fromEntries(new URL(defaultDispatcherSocket.url).searchParams), {
-      model: "nova-3",
-      language: "multi",
-      encoding: "linear16",
-      sample_rate: "16000",
-      channels: "1",
-      interim_results: "true",
-      smart_format: "true",
-      endpointing: "10"
-    });
+    const query = new URL(socket.url).searchParams;
+    assert.equal(query.get("language"), "en");
+    assert.equal(query.get("endpointing"), "150");
+    assert.equal(query.get("interim_results"), "true");
+    assert.deepEqual(query.getAll("language_hint"), []);
+    closeMockConnection(`timing-${speaker}`, speaker, socket);
+  }
+});
 
-    process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED = "true";
-    const hintedDispatcherSocket = deepgramService.createTranscriptionConnection(
-      "opt-in-session",
+test("both speaker streams use the same fixed English Deepgram configuration", () => {
+  const originalApiKey = process.env.DEEPGRAM_API_KEY;
+  process.env.DEEPGRAM_API_KEY = "test-only-mock-key";
+  try {
+    const dispatcherSocket = deepgramService.createTranscriptionConnection(
+      "english-dispatcher",
       "dispatcher",
       {},
       { languageHints: ["en", "fr", "he"] }
     );
     const citizenSocket = deepgramService.createTranscriptionConnection(
-      "mock-session",
+      "english-citizen",
       "citizen",
       {},
       { languageHints: ["he"] }
     );
-
-    const dispatcherUrl = new URL(hintedDispatcherSocket.url);
-    const citizenUrl = new URL(citizenSocket.url);
-    assert.equal(dispatcherUrl.searchParams.get("model"), "nova-3");
-    assert.equal(dispatcherUrl.searchParams.get("language"), "multi");
-    assert.deepEqual(dispatcherUrl.searchParams.getAll("language_hint"), ["en", "fr", "he"]);
-    assert.equal(citizenUrl.searchParams.get("language"), "multi");
-    assert.deepEqual(citizenUrl.searchParams.getAll("language_hint"), []);
-
-    closeMockConnection("default-session", "dispatcher", defaultDispatcherSocket);
-    closeMockConnection("opt-in-session", "dispatcher", hintedDispatcherSocket);
-    closeMockConnection("mock-session", "citizen", citizenSocket);
-    assert.deepEqual(defaultDispatcherSocket.sentMessages, [{
-      data: JSON.stringify({ type: "CloseStream" }),
-      options: { binary: false }
-    }]);
-    assert.deepEqual(hintedDispatcherSocket.sentMessages, [{
-      data: JSON.stringify({ type: "CloseStream" }),
-      options: { binary: false }
-    }]);
-    assert.deepEqual(citizenSocket.sentMessages, [{
-      data: JSON.stringify({ type: "CloseStream" }),
-      options: { binary: false }
-    }]);
+    const expected = {
+      model: "nova-3",
+      language: "en",
+      encoding: "linear16",
+      sample_rate: "16000",
+      channels: "1",
+      interim_results: "true",
+      smart_format: "true",
+      endpointing: "150"
+    };
+    assert.deepEqual(
+      Object.fromEntries(new URL(dispatcherSocket.url).searchParams),
+      expected
+    );
+    assert.deepEqual(
+      Object.fromEntries(new URL(citizenSocket.url).searchParams),
+      expected
+    );
+    closeMockConnection("english-dispatcher", "dispatcher", dispatcherSocket);
+    closeMockConnection("english-citizen", "citizen", citizenSocket);
   } finally {
     if (originalApiKey === undefined) {
       delete process.env.DEEPGRAM_API_KEY;
     } else {
       process.env.DEEPGRAM_API_KEY = originalApiKey;
-    }
-    if (originalHintsFlag === undefined) {
-      delete process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED;
-    } else {
-      process.env.DEEPGRAM_LANGUAGE_HINTS_ENABLED = originalHintsFlag;
     }
   }
 });
@@ -305,32 +284,32 @@ test("connecting audio buffer holds three seconds and CloseStream follows the fl
   }
 });
 
-test("fixed language is retained when Deepgram omits language metadata", () => {
+test("English is retained when Deepgram omits language metadata", () => {
   const oldKey = process.env.DEEPGRAM_API_KEY;
   const oldLanguage = process.env.DEEPGRAM_TRANSCRIPTION_LANGUAGE;
   process.env.DEEPGRAM_API_KEY = "test-only-mock-key";
-  process.env.DEEPGRAM_TRANSCRIPTION_LANGUAGE = "he";
+  process.env.DEEPGRAM_TRANSCRIPTION_LANGUAGE = "multi";
   try {
     const results = [];
     const socket = deepgramService.createTranscriptionConnection(
       "fixed-language", "dispatcher",
       { onTranscript: (result) => results.push(result) }
     );
-    assert.equal(new URL(socket.url).searchParams.get("language"), "he");
+    assert.equal(new URL(socket.url).searchParams.get("language"), "en");
     assert.equal(new URL(socket.url).searchParams.get("interim_results"), "true");
     socket.emit("message", Buffer.from(JSON.stringify({
       type: "Results", is_final: false, speech_final: false,
-      channel: { alternatives: [{ transcript: "של", words: [] }] }
+      channel: { alternatives: [{ transcript: "open the door", words: [] }] }
     })));
     assert.equal(results[0].isFinal, false);
-    assert.equal(results[0].text, "של");
+    assert.equal(results[0].text, "open the door");
     socket.emit("message", Buffer.from(JSON.stringify({
       type: "Results", is_final: true, speech_final: true,
-      channel: { alternatives: [{ transcript: "שלום", words: [] }] }
+      channel: { alternatives: [{ transcript: "open the door", words: [] }] }
     })));
-    assert.equal(results[0].language, "he");
+    assert.equal(results[0].language, "en");
     assert.equal(results[1].isFinal, true);
-    assert.equal(results[1].language, "he");
+    assert.equal(results[1].language, "en");
     closeMockConnection("fixed-language", "dispatcher", socket);
   } finally {
     if (oldKey === undefined) delete process.env.DEEPGRAM_API_KEY;

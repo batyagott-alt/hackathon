@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import LanguageProfilePanel from './components/LanguageProfilePanel.jsx'
 import TranscriptPanel from './components/TranscriptPanel.jsx'
 import CPRDemoPanel from './preview/CPRDemoPanel.jsx'
 import { useCPRDemoState } from './preview/useCPRDemoState.js'
@@ -41,10 +40,10 @@ export default function Developer2Preview() {
 
       <section className="hero">
         <div>
-          <p className="eyebrow">Emergency language bridge</p>
+          <p className="eyebrow">English-only emergency communication</p>
           <h1>Every voice,<br /><span>understood in real time.</span></h1>
           <p className="hero-copy">
-            Live multilingual speech recognition with intelligent language routing.
+            English transcription for dispatchers and citizens.
             Original speech stays intact throughout the conversation.
           </p>
         </div>
@@ -121,12 +120,9 @@ export default function Developer2Preview() {
 
           <TranscriptPanel
             transcripts={session.transcripts}
-            translations={session.translations}
-            translationErrors={session.translationErrors}
             instructions={session.instructions}
             speaker={speaker}
             onClear={session.clearTranscripts}
-            onConfirmSpeech={session.confirmSpeech}
             onApproveInstruction={session.approveInstruction}
             onCancelInstruction={session.cancelInstruction}
           />
@@ -141,32 +137,12 @@ export default function Developer2Preview() {
             onResetTimer={cprDemo.resetTimer}
             onStopCPRAnimation={cprDemo.stopCPRAnimation}
           />
-          <LanguageProfilePanel
-            socket={session.socket}
-            speaker={speaker}
-            profile={session.profile}
-            languageState={session.languageStates}
-            languageOptions={session.languageOptions}
-            onProfileChange={session.applyProfile}
-            onOverride={session.overrideLanguage}
-          />
-          <section className="panel routing-panel">
-            <p className="eyebrow">Routing logic</p>
-            <h2>Translation decisions</h2>
-            <ul>
-              <li><span>01</span> Supported languages stay original.</li>
-              <li><span>02</span> Unknown languages wait for detection.</li>
-              <li><span>03</span> Translation targets dispatcher primary language.</li>
-              <li><span>04</span> Speech requires dispatcher confirmation.</li>
-            </ul>
-            <div className="confidence-note">Recognition confidence is separate from language detection.</div>
-          </section>
         </aside>
       </div>
 
       <footer className="footer-note">
-        <span>LiveAid multilingual communications</span>
-        <span>Nova-3 · Multilingual · PCM16 / 16 kHz</span>
+        <span>LiveAid English communications</span>
+        <span>Nova-3 · English · PCM16 / 16 kHz</span>
       </footer>
     </main>
   )

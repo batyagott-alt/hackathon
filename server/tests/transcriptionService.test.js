@@ -43,6 +43,30 @@ test("transcription streams isolate sessions and speakers and retain all final f
     primaryLanguage: "en",
     supportedLanguages: ["en", "fr"]
   });
+
+  test("default transcription service keeps original English transcripts without translation", async () => {
+    const mockDeepgram = createMockDeepgram();
+    const service = createTranscriptionService({ deepgramService: mockDeepgram });
+    const transcripts = [];
+    service.subscribeTranscripts((result) => transcripts.push(result));
+
+    await service.startStream("english-only-session", "citizen");
+    const connection = mockDeepgram.connections.get("english-only-session:citizen");
+    assert.deepEqual(connection.options.languageHints, []);
+    connection.callbacks.onTranscript({
+      text: "Open the door.",
+      language: "fr",
+      isFinal: true,
+      speechFinal: true
+    });
+
+    assert.equal(transcripts.length, 1);
+    assert.equal(transcripts[0].originalText, "Open the door.");
+    assert.equal(transcripts[0].detectedLanguage, "en");
+    assert.equal(transcripts[0].routing.status, "original_supported");
+    assert.equal(transcripts[0].routing.translationRequired, false);
+    await service.endStream("english-only-session", "citizen");
+  });
   const service = createTranscriptionService({
     deepgramService: mockDeepgram,
     languageService
