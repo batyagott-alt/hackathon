@@ -148,7 +148,7 @@ function createInstructionCoordinator({
       (options.allowDuringEnding || !endingSessions.has(sessionId)) &&
       (!options.shouldDeliver || options.shouldDeliver());
     if (!shouldDeliver()) {
-      return;
+      return false;
     }
 
     const previous = notificationQueues.get(sessionId) || Promise.resolve();
@@ -156,15 +156,17 @@ function createInstructionCoordinator({
       .catch(() => {})
       .then(() => {
         if (!shouldDeliver()) {
-          return;
+          return false;
         }
         return emitToRole(sessionId, role, event, payload, shouldDeliver);
       })
       .catch((error) => {
         onMatchingError(error, { sessionId, event, role });
+        return false;
       });
     notificationQueues.set(sessionId, delivery);
-    await delivery;
+    const sent = await delivery;
+    return sent === undefined ? shouldDeliver() : sent !== false;
   }
 
   async function clearCitizenVisualization(sessionId, instructionId, reason) {
@@ -256,12 +258,16 @@ function createInstructionCoordinator({
     return hold;
   }
 
-  function displayCandidate(sessionId, session, candidate) {
-    return notify(sessionId, "citizen", "visual:display", candidate, {
+  async function displayCandidate(sessionId, session, candidate) {
+    const delivered = await notify(sessionId, "citizen", "visual:display", candidate, {
       shouldDeliver: () => sessions.get(sessionId) === session &&
-        session.candidate === candidate && session.matchStatus === "displayed" &&
+        session.candidate === candidate && session.matchStatus === "displaying" &&
         !session.negationHold
     });
+    if (sessions.get(sessionId) !== session || session.candidate !== candidate ||
+        session.matchStatus !== "displaying") return false;
+    session.matchStatus = delivered ? "displayed" : "pending";
+    return delivered;
   }
 
   async function publishCandidate(sessionId, session) {
@@ -275,7 +281,7 @@ function createInstructionCoordinator({
       !session.negationHold &&
       !candidate.requiresDispatcherApproval
     ) {
-      session.matchStatus = "displayed";
+      session.matchStatus = "displaying";
       await notify(sessionId, "dispatcher", "visual:proposal", candidate);
       await displayCandidate(sessionId, session, candidate);
       return;
@@ -348,8 +354,12 @@ function createInstructionCoordinator({
       return { sessionId, status: "STALE" };
     }
 
+    const cancelsHeldId = result.status === "CANCELLED" && validatedAnalysis.has(result) &&
+      result.sessionId === sessionId && result.instructionId &&
+      result.instructionId === resolvingHold?.instructionId &&
+      result.instructionId === session.activeInstructionId;
     if (getRoomStatus(sessionId) !== "active" ||
-        (resolvingHold && resolvingHold !== session.negationHold)) {
+        (resolvingHold && resolvingHold !== session.negationHold && !cancelsHeldId)) {
       return { sessionId, status: "STALE" };
     }
 
@@ -388,7 +398,7 @@ function createInstructionCoordinator({
     // Only the associated validated unrelated prohibition may unlock this ID.
     if (resolvingHold && resolvingHold.instructionId === session.activeInstructionId &&
         result.sessionId === sessionId && validatedAnalysis.has(result) &&
-        result.status === "NO_MATCH" && result.reason === "NEGATED_SOURCE") {
+        result.status === "NO_MATCH" && result.unrelatedNegation === true) {
       session.negationHold = null;
       if (session.mode === "automatic" && session.matchStatus === "pending" &&
           session.candidate?.requiresDispatcherApproval === false) {
@@ -614,7 +624,7 @@ function createInstructionCoordinator({
     session.mode = mode;
     if (mode === "automatic" && session.matchStatus === "pending") {
       await publishCandidate(sessionId, session);
-    } else if (mode === "controlled" && session.matchStatus === "displayed") {
+    } else if (mode === "controlled" && ["displaying", "displayed"].includes(session.matchStatus)) {
       const instructionId = session.activeInstructionId;
       const candidate = session.candidate;
       session.matchStatus = "pending";
@@ -650,7 +660,8 @@ function createInstructionCoordinator({
       });
     }
 
-    session.matchStatus = "displayed";
+    const candidate = session.candidate;
+    session.matchStatus = "displaying";
     if (isCPRPrototypeVisual(session.candidate) && allowUnreviewedMedicalPrototypes) {
       const startedAt = Date.now();
       cprMonitorStates.set(sessionId, {
@@ -670,7 +681,15 @@ function createInstructionCoordinator({
         });
       }
     }
-    await displayCandidate(sessionId, session, session.candidate);
+    if (!await displayCandidate(sessionId, session, candidate)) {
+      if (monitorState && cprMonitorStates.get(sessionId) === monitorState &&
+          session.candidate === candidate && session.matchStatus === "pending") {
+        await cancelVisualization(sessionId, instructionId);
+      }
+      throw Object.assign(new Error("The visualization could not be displayed."), {
+        code: "VISUAL_APPROVAL_NOT_AVAILABLE"
+      });
+    }
     return { sessionId, instructionId, status: "displayed" };
   }
 
@@ -807,7 +826,7 @@ function createInstructionCoordinator({
         instructionId,
         "participant-disconnected"
       );
-      if (["matching", "pending", "displayed"].includes(previousStatus)) {
+      if (["matching", "pending", "displaying", "displayed"].includes(previousStatus)) {
         await notify(sessionId, "dispatcher", "visual:cancelled", {
           sessionId,
           instructionId,

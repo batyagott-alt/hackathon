@@ -348,6 +348,12 @@ function isExplicitCancellation(text) {
   );
 }
 
+function normalizeProhibition(text) {
+  return normalizeNegationText(text)
+    .replace(/\b(?:please|kindly)\b,?\s*/gu, "")
+    .replace(/,\s*(?=[.!]*$)/u, "").trim();
+}
+
 function isCancellationGrounded(state, cancellationText, directSegments) {
   if (isExplicitCancellation(cancellationText)) return true;
   const activeText = normalizeNegationText(state.activeInstruction?.text || "")
@@ -358,10 +364,10 @@ function isCancellationGrounded(state, cancellationText, directSegments) {
   function isNegated(form) {
     if (!directSegments) return getNegatedInstructionScope(source, form) === "negated";
     // NO_MATCH requires a direct prohibition of the complete action in the latest utterance.
-    return normalizeNegationText(source).split(/(?:[.!;]+\s+|,\s*)/u).some(clause => {
+    return normalizeProhibition(source).split(/(?:[.!;]+\s+|,\s*)/u).some(clause => {
       const prohibition =
         /^(?:(?:please|kindly|בבקשה|נא)\s+)?(?:don't|dont|do not|never|אל|לא)\s+(.+?)[.!]*$/u.exec(clause);
-      return prohibition?.[1] === form && getNegatedInstructionScope(clause, form) === "negated";
+      return prohibition?.[1].trim() === form && getNegatedInstructionScope(clause, form) === "negated";
     });
   }
   if (isNegated(activeText)) return true;
@@ -429,8 +435,17 @@ function applyAnalysisResult(sessionId, state, analysis) {
     )
       ? "NEGATED_SOURCE"
       : undefined;
+    const result = createResult(sessionId, analysis.status, reason);
+    // A negative cue alone is not proof of a different target. Only a
+    // complete, distinct object can resolve a pending English prohibition.
+    if (latest && state.activeInstruction && reason === "NEGATED_SOURCE") {
+      const source = normalizeProhibition(joinSegments(latest));
+      const action = normalizeNegationText(state.activeInstruction.text);
+      const object = /^(?:don't|dont|do not)\s+\p{L}+\s+(?:the|a|an|your)\s+(\p{L}+)[.!]*$/u.exec(source);
+      if (object && !action.includes(object[1])) result.unrelatedNegation = true;
+    }
     state.pendingDispatcherMessages = [];
-    return createResult(sessionId, analysis.status, reason);
+    return result;
   }
 
   if (analysis.status === "INCOMPLETE") {

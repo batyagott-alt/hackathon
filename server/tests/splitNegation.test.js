@@ -12,7 +12,7 @@ const unavailable = { code: "VISUAL_APPROVAL_NOT_AVAILABLE" };
 const drain = () => new Promise(resolve => setImmediate(resolve));
 const noMatch = { status: "NO_MATCH", text: null, transcriptIds: [], mediaId: null };
 
-function setup(t) {
+function setup(t, beforeDisplay) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1700000000000 });
   for (const [key, value] of Object.entries({
     ADAPTION_API_KEY: "mock", ADAPTION_MODEL: "mock", VISUAL_PROTOTYPE_DEMO_MODE: "true"
@@ -38,7 +38,12 @@ function setup(t) {
     handleTranscript, cleanupTranscriptSession: cleanupSession,
     matchVisualInstruction: resolveSelection, getRoomStatus: () => "active",
     allowAutomaticMode: true,
-    emitToRole: (id, role, event, payload) => events.push({ id, role, event, payload })
+    async emitToRole(id, role, event, payload, shouldDeliver) {
+      if (event === "visual:display" && beforeDisplay) await beforeDisplay();
+      if (!shouldDeliver()) return false;
+      events.push({ id, role, event, payload });
+      return true;
+    }
   });
   const bus = new EventEmitter();
   const bridge = createTranscriptInstructionBridge({
@@ -228,6 +233,88 @@ test("a delayed unrelated response cannot lift a newer prohibition", async t => 
   replies.push(noMatch);
   await tick();
   await assert.rejects(coordinator.approve("a", id), unavailable);
+});
+
+for (const suffix of ["open the door please.", "please open the door.", "open the door, please."]) {
+  test("targeted polite negation cancels the original ID: " + suffix, async t => {
+    const { send, tick, propose, coordinator, replies, events } = setup(t);
+    const id = await propose();
+    send("Don't");
+    await tick(1000);
+    send(suffix);
+    replies.push(noMatch);
+    await tick();
+    assert.deepEqual(events.filter(e => e.event === "instruction:cancelled")
+      .map(e => e.payload.instructionId), [id]);
+    await assert.rejects(coordinator.approve("a", id), unavailable);
+  });
+}
+
+test("ambiguous continuation does not unlock approval", async t => {
+  const { send, tick, propose, coordinator, replies } = setup(t);
+  const id = await propose();
+  send("Do not");
+  send("open it.");
+  replies.push(noMatch);
+  await tick();
+  await assert.rejects(coordinator.approve("a", id), unavailable);
+});
+
+test("a valid cancellation survives a newer hold without releasing that hold", async t => {
+  const { send, tick, propose, coordinator, replies, events } = setup(t);
+  const id = await propose();
+  let finish;
+  replies.push(new Promise(resolve => { finish = resolve; }));
+  send("Don't");
+  send("open the door.");
+  await tick();
+  send("Do not");
+  finish(noMatch);
+  await drain();
+  assert.deepEqual(events.filter(e => e.event === "instruction:cancelled")
+    .map(e => e.payload.instructionId), [id]);
+  await assert.rejects(coordinator.approve("a", id), unavailable);
+  send("touch the window.");
+  replies.push(noMatch);
+  await tick();
+  assert.equal(events.filter(e => e.event === "visual:clear").length, 2);
+});
+
+test("a hold during delivery rejects approval and leaves the same proposal retryable", async t => {
+  let interrupt = true;
+  const { send, tick, propose, coordinator, replies, events } = setup(t, () => {
+    if (interrupt) send("Don't");
+    interrupt = false;
+  });
+  const id = await propose();
+  await assert.rejects(coordinator.approve("a", id), unavailable);
+  assert.ok(!events.some(e => e.event === "visual:display"));
+  send("touch the window.");
+  replies.push(noMatch);
+  await tick();
+  assert.equal((await coordinator.approve("a", id)).status, "displayed");
+  assert.equal(events.filter(e => e.event === "visual:display").length, 1);
+});
+
+test("the workflow cannot report displayed without a citizen socket", async t => {
+  const { replies } = setup(t);
+  const rooms = require("../services/roomService");
+  t.mock.method(rooms, "getPublicRoom", () => ({ status: "active" }));
+  const workflow = require("../services/instructionWorkflow");
+  const sockets = [];
+  workflow.attachSocketServer({ in: () => ({ fetchSockets: async () => sockets }) });
+  t.after(() => workflow.closeSession("offline"));
+  const text = "Open the door.";
+  replies.push({ status: "MATCH", text, transcriptIds: ["tx"], mediaId: "open-door" });
+  const { instructionId } = await workflow.processTranscript({
+    sessionId: "offline", speaker: "dispatcher", transcriptId: "tx", text, language: "en",
+    isFinal: true, speechFinal: true, confidence: 1, timestamp: Date.now()
+  });
+  await assert.rejects(workflow.approve("offline", instructionId), unavailable);
+  const received = [];
+  sockets.push({ data: { participant: { role: "citizen" } }, emit: event => received.push(event) });
+  assert.equal((await workflow.approve("offline", instructionId)).status, "displayed");
+  assert.deepEqual(received, ["visual:display"]);
 });
 
 test("reconnect cannot promote the suffix, and room cleanup removes the hold", async t => {
