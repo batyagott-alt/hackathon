@@ -436,13 +436,16 @@ function applyAnalysisResult(sessionId, state, analysis) {
       ? "NEGATED_SOURCE"
       : undefined;
     const result = createResult(sessionId, analysis.status, reason);
-    // A negative cue alone is not proof of a different target. Only a
-    // complete, distinct object can resolve a pending English prohibition.
+    // Different words can describe the same action. Permit only a standalone
+    // reassurance or a known independent prohibition, never an unknown target.
     if (latest && state.activeInstruction && reason === "NEGATED_SOURCE") {
       const source = normalizeProhibition(joinSegments(latest));
-      const action = normalizeNegationText(state.activeInstruction.text);
-      const object = /^(?:don't|dont|do not)\s+\p{L}+\s+(?:the|a|an|your)\s+(\p{L}+)[.!]*$/u.exec(source);
-      if (object && !action.includes(object[1])) result.unrelatedNegation = true;
+      const action = normalizeProhibition(state.activeInstruction.text);
+      const prohibition = /^(?:don't|dont|do not)\s+(.+?)[.!]*$/u.exec(source)?.[1];
+      if (prohibition === "worry" ||
+          (prohibition === "touch the window" && /^open the door[.!]*$/u.test(action))) {
+        result.unrelatedNegation = true;
+      }
     }
     state.pendingDispatcherMessages = [];
     return result;

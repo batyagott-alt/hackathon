@@ -250,6 +250,30 @@ for (const suffix of ["open the door please.", "please open the door.", "open th
   });
 }
 
+test("split reassurance restores approval of the same pending proposal", async t => {
+  const { send, tick, propose, coordinator, replies, events } = setup(t);
+  const id = await propose();
+  send("Don't");
+  await assert.rejects(coordinator.approve("a", id), unavailable);
+  send("worry.");
+  replies.push(noMatch);
+  await tick();
+  assert.equal((await coordinator.approve("a", id)).status, "displayed");
+  assert.deepEqual(events.filter(e => e.event === "visual:display")
+    .map(e => e.payload.instructionId), [id]);
+});
+
+test("a differently worded target cannot unlock a possibly negated door proposal", async t => {
+  const { send, tick, propose, coordinator, replies, events } = setup(t);
+  const id = await propose();
+  send("Don't");
+  send("open the entrance.");
+  replies.push(noMatch);
+  await tick();
+  await assert.rejects(coordinator.approve("a", id), unavailable);
+  assert.ok(!events.some(e => e.event === "visual:display" || e.event === "instruction:cancelled"));
+});
+
 test("ambiguous continuation does not unlock approval", async t => {
   const { send, tick, propose, coordinator, replies } = setup(t);
   const id = await propose();
