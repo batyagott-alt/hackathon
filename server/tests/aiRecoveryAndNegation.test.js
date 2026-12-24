@@ -629,7 +629,7 @@ test("issue 2: negation cancels the active instruction and its pending proposal"
   );
 });
 
-test("issue 2: negation clears an approved visual but leaves the dispatcher panel stale", async (t) => {
+test("issue 2: negation clears an approved visual on both sides", async (t) => {
   withAiEnvironment(t);
   const scenario = createScenario(t);
 
@@ -648,7 +648,10 @@ test("issue 2: negation clears an approved visual but leaves the dispatcher pane
   assert.equal(second.status, "CANCELLED");
   assert.equal(second.instructionId, first.instructionId);
 
-  const clear = scenario.emissions.filter((entry) => entry.event === "visual:clear").at(-1);
+  const clears = scenario.emissions.filter(entry =>
+    entry.event === "visual:clear" && entry.payload.instructionId === first.instructionId);
+  assert.deepEqual(clears.map(entry => entry.role).sort(), ["citizen", "dispatcher"]);
+  const clear = clears.at(-1);
   assert.equal(clear.payload.instructionId, first.instructionId);
   assert.equal(clear.payload.reason, "instruction-cancelled");
   assert.equal(
