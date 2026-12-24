@@ -2381,7 +2381,11 @@ test("one minute of overlapping conversation allows 2.5s analyses to finish", as
       t.mock.timers.tick(500);
       await flush();
       await handleTranscript(createTranscript(sessionId, {
-        speaker: "citizen", text: tick % 2 ? "I can hear you." : "I am here in front."
+        speaker: "citizen", text: [
+          "I can hear you.", "Yes, that's correct.", "I'm right here with him.",
+          "Okay, I'm listening.", "Could you say that again?", "You're on speaker.",
+          "That's correct.", "I'm still here.", "Yes, I'm following.", "Thank you."
+        ][tick - 1]
       }));
       await flush();
     }
@@ -2456,7 +2460,9 @@ test("a late match cannot cross a citizen negation fragment", async t => {
 test("a change in condition or a new arrival invalidates the earlier snapshot", async t => {
   const { createSessionId } = await prepareTest(t);
   const updates = ["He just fell.", "She stopped moving.", "The baby is turning blue.",
-    "My husband is coming in."];
+    "My husband is coming in.", "That's correct, but he stopped breathing.",
+    "I'm right here with him and he's choking.", "She just collapsed in the hallway.",
+    "The paramedics have arrived.", "Wait, the door is locked.", "He passed out."];
   const requests = [];
   const ai = mockControlledAI(t, messages => {
     const last = messages.at(-1);

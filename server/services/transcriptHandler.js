@@ -305,10 +305,11 @@ function isContextOnly(speaker, text) {
   }
   // A caller cannot issue a dispatcher instruction. Still invalidate the
   // snapshot on objections, corrections, refusals and changes of situation.
+  if (/^(?:yes,? )?that's correct$/u.test(normalized)) return true;
   const refusal = /\b(?:no|not|never|cannot|\w+n't|cant|dont|wont|isnt|wasnt|didnt|couldnt|shouldnt|wouldnt|unable)\b/u;
   const correction = /\b(?:cancel|withdraw|revoke|disregard|forget|wait|hold|wrong|instead|actually|correct(?:ion)?|meant|rather|different|but|except)\b/u;
   const change = /\b(?:stop(?:ped|ping)?|chang(?:e|ed|ing)|already|finished|done|fell|fallen|falling|turned|turning|became|becoming|arriv(?:e|ed|ing)|came|coming|entered|entering|left|leaving)\b/u;
-  const warning = /\b(?:unsafe|danger|help|emergency|worse|unconscious|unresponsive|bleeding|breathing|choking|pain|collapsed|locked|blocked|fire|smoke)\b/u;
+  const warning = /\b(?:unsafe|danger|help|emergency|worse|unconscious|unresponsive|bleeding|breathing|choking|pain|collapsed|passed out|locked|blocked|fire|smoke)\b/u;
   return !hasNegationCue(normalized) && !isExplicitCancellation(normalized) &&
     ![refusal, correction, change, warning].some(pattern => pattern.test(normalized));
 }
