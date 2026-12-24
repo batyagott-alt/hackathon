@@ -367,3 +367,14 @@ prompt improvement) and
 These are synthetic, non-medical prototype tests only. They are not clinical
 validation and do not prove general model reliability or suitability for
 real-world emergency decisions. Model results may vary across runs.
+
+### Dispatcher AI recovery
+
+Each dispatcher-only `transcript:error` with code `AI_UNAVAILABLE` carries a
+fresh opaque `errorId`, the session ID and a generic message. The next current,
+validated provider MATCH, NO_MATCH or CANCELLED queues one dispatcher-only
+`transcript:recovered` with `{ sessionId, code: "AI_UNAVAILABLE", errorId }`.
+Local shortcuts, rejected grounding, incomplete and stale results do not count.
+The client clears only the matching session and error ID. Other errors retain
+display priority. Session cleanup drops pending state. Delivery is live only,
+with no acknowledgement or replay on reconnect.
