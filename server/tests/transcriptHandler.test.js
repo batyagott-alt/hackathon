@@ -2452,3 +2452,28 @@ test("a late match cannot cross a citizen negation fragment", async t => {
   slow.resolve({ status: "MATCH", text: event.text, transcriptIds: [event.transcriptId] });
   assert.equal((await pending).reason, "STALE_ANALYSIS");
 });
+
+test("a change in condition or a new arrival invalidates the earlier snapshot", async t => {
+  const { createSessionId } = await prepareTest(t);
+  const updates = ["He just fell.", "She stopped moving.", "The baby is turning blue.",
+    "My husband is coming in."];
+  const requests = [];
+  const ai = mockControlledAI(t, messages => {
+    const last = messages.at(-1);
+    if (last.speaker === "citizen") {
+      requests.push(last.text);
+      return { status: "NO_MATCH", text: null, transcriptIds: [] };
+    }
+    return { status: "MATCH", text: last.text, transcriptIds: last.transcriptIds };
+  });
+  const results = [];
+  for (const text of updates) {
+    const sessionId = createSessionId();
+    const pending = handleTranscript(createTranscript(sessionId));
+    await handleTranscript(createTranscript(sessionId, { speaker: "citizen", text }));
+    results.push((await pending).status);
+  }
+  assert.deepEqual(results, updates.map(() => "NO_MATCH"));
+  assert.deepEqual(requests, updates);
+  assert.equal(ai.getMaxConcurrentRequests(), 1);
+});

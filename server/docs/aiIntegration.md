@@ -244,9 +244,23 @@ contiguous set of original dispatcher segments; completed, cancelled, or
 replaced instructions are not restored from history.
 
 Each analysis job has one 10-second overall deadline and at most 4 AI attempts
-in total, including reanalysis after context changes. New context updates are
-coalesced into the active per-session job; its in-flight request is aborted
-when the conversation changes, and only the latest context may be applied.
+in total, including reanalysis after material context changes. Only one
+request runs per session. A new dispatcher turn (other than an isolated
+acknowledgement) or a relevant caller update invalidates the active request.
+Completed material updates coalesce into the same job. A material fragment
+can make an older result stale even before the endpoint.
+
+Ordinary caller speech and standalone dispatcher acknowledgements can append
+context without restarting the request. The provider sees these additions on
+the next request, not the current one. The original history prefix and pending
+grounding must still match. Only messages marked context-only by this job may
+follow the prefix. Dispatcher acknowledgements retained this way cannot serve
+as grounding segments. Direct AI calls still require unchanged history.
+
+Caller relevance is a lexical heuristic covering objections, corrections,
+refusals, changes of situation and warning cues. It can miss unfamiliar phrasing
+or invalidate an unrelated remark. It never grants approval to display a visual.
+
 Request timeouts are bounded by both `ADAPTION_TIMEOUT_MS` and the job's
 remaining deadline. Session cleanup aborts active requests and makes late
 responses stale. The transcript bridge allows 11 seconds for ordinary
@@ -295,7 +309,7 @@ results are not reported as provider failures.
   detections. On replacement, the old ID and its source IDs are included in
   `cancelledInstruction`; on explicit cancellation, the canceled instruction's
   IDs and the cancellation utterance's IDs are returned separately.
-- Stale analysis results are discarded if the conversation changes or the
+- Stale analysis results are discarded if material context changes or the
   session is cleaned up and reused while the model request is in flight.
 - Timeouts, API errors, invalid model responses, and stale context are never
   converted into matches. Analysis budget exhaustion produces the explicit
