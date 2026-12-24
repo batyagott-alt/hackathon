@@ -1378,3 +1378,20 @@ test("snapshot reconciliation is read-only, respects holds and cannot revive a c
   assert.equal(read().canApprove, false);
   assert.equal(emissions.filter(e => e.event === "visual:display").length, 1);
 });
+
+test("concurrent and repeated stops clear once and still validate the active ID", async () => {
+  const sessionId = "session-a";
+  const { coordinator, emissions } = createCoordinatorHarness({
+    results: [matchResult("one"), matchResult("two")]
+  });
+  await coordinator.processTranscript({ sessionId });
+  await coordinator.approve(sessionId, "one");
+  const stop = () => coordinator.cancelVisualization(sessionId, "one");
+  await Promise.all([stop(), stop()]);
+  await stop();
+  assert.equal(emissions.filter(e => e.event === "visual:cancelled").length, 1);
+  assert.equal(emissions.filter(e => e.event === "visual:clear" && e.role === "citizen").length, 1);
+  await coordinator.processTranscript({ sessionId });
+  await assert.rejects(stop(), { code: "STALE_INSTRUCTION" });
+  assert.equal(coordinator.getVisualState(sessionId).candidate.instructionId, "two");
+});

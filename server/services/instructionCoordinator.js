@@ -777,15 +777,15 @@ function createInstructionCoordinator({
       });
     }
 
+    // Retries for the same active instruction share the original clear and notification.
+    if (session.matchStatus === "cancelled") return session.cancellation;
     session.matchRevision += 1;
     session.matchStatus = "cancelled";
     session.candidate = null;
-    await clearCitizenVisualization(sessionId, instructionId, "operator-cancelled");
-    await notify(sessionId, "dispatcher", "visual:cancelled", {
-      sessionId,
-      instructionId
-    });
-    return { sessionId, instructionId, status: "cancelled" };
+    session.cancellation = clearCitizenVisualization(sessionId, instructionId, "operator-cancelled")
+      .then(() => notify(sessionId, "dispatcher", "visual:cancelled", { sessionId, instructionId }))
+      .then(() => ({ sessionId, instructionId, status: "cancelled" }));
+    return session.cancellation;
   }
 
   function getMode(sessionId) {

@@ -34,6 +34,8 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
   });
 
   const busy = !socket?.connected || Boolean(pendingAction) || needsRefresh;
+  const stopDisabled = !socket?.connected || !content?.instructionId || pendingAction === "cancel";
+  const uncertain = needsRefresh || Boolean(pendingAction);
   const isDisplayed = displayedContent
     && content?.instructionId === displayedContent.instructionId;
 
@@ -82,11 +84,11 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
                 altText={displayedContent.text}
               />
             )}
-            <p className="call-visual-panel__status">This visual is currently shown to the citizen.</p>
+            <p className="call-visual-panel__status">{uncertain ? "Display status unconfirmed." : "This visual is currently shown to the citizen."}</p>
           </>
         ) : (
           <p className="call-visual-panel__empty" role="status">
-            {roomStatus === "active"
+            {uncertain ? "Display status unconfirmed." : roomStatus === "active"
               ? "No visual is currently shown to the citizen."
               : "Visuals are available while both participants are connected."}
           </p>
@@ -95,7 +97,7 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
 
       {content && !isDisplayed && (
         <div className="dispatcher-visual-panel__proposal">
-          <p className="eyebrow">PENDING VISUAL</p>
+          <p className="eyebrow">{uncertain ? "LAST KNOWN VISUAL" : "PENDING VISUAL"}</p>
           <p className="call-visual-panel__instruction">{content.text}</p>
           <VisualGuide
             key={`${content.instructionId}:${content.mediaId}`}
@@ -124,9 +126,9 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
             <button
               className="button button-quiet"
               onClick={cancel}
-              disabled={busy}
+              disabled={stopDisabled}
             >
-              {pendingAction === "cancel" ? "Stopping..." : "Cancel proposal"}
+              {pendingAction === "cancel" ? "Stopping..." : uncertain ? "Stop or cancel visual" : "Cancel proposal"}
             </button>
           </div>
         </div>
@@ -137,7 +139,7 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
             className="button button-quiet"
             type="button"
             onClick={cancel}
-            disabled={busy}
+            disabled={stopDisabled}
           >
             {pendingAction === "cancel" ? "Stopping..." : "Stop visual"}
           </button>

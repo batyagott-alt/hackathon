@@ -466,3 +466,64 @@ test("a dropped mode acknowledgement after a clear still reconciles controlled m
   assert.equal(view().canApprove, true);
   assert.equal(view().displayedContent, null);
 });
+
+test("lost approval and status allow only a scoped stop, without optimistic success", t => {
+  const { controls, view, count, sync } = dispatcher(t);
+  controls.approve("a");
+  t.mock.timers.tick(4000);
+  t.mock.timers.tick(4000);
+  controls.approve("a");
+  controls.setVisualMode("automatic");
+  controls.cancel("old");
+  assert.equal(count("visual:approve"), 1);
+  assert.equal(count("visual:mode:set"), 0);
+  assert.equal(count("visual:cancel"), 0);
+  controls.cancel("a");
+  controls.cancel("a");
+  assert.equal(count("visual:cancel"), 1);
+  t.mock.timers.tick(4000);
+  t.mock.timers.tick(4000);
+  assert.equal(view().content.instructionId, "a");
+  assert.equal(view().needsRefresh, true);
+  assert.equal(view().canApprove, false);
+  assert.match(view().error, /unconfirmed/);
+  controls.cancel("a");
+  assert.equal(count("visual:cancel"), 2);
+  t.mock.timers.tick(4000);
+  sync(null);
+  assert.equal(view().content, null);
+});
+
+test("stop supersedes an in-flight read and cannot clear a replacement", t => {
+  const { controls, view, reply, sync, count, propose, socket } = dispatcher(t);
+  controls.refresh();
+  sync("a", "displayed");
+  controls.refresh();
+  const lateRead = reply("visual:state:get");
+  controls.cancel("a");
+  const lateStop = reply("visual:cancel");
+  lateRead({ ok: false });
+  assert.equal(view().pendingAction, "cancel");
+  propose("b");
+  lateStop({ ok: true, sessionId: "room", instructionId: "a" });
+  socket.dispatch("visual:cancelled", { sessionId: "room", instructionId: "a" });
+  controls.cancel("a");
+  assert.equal(count("visual:cancel"), 1);
+  assert.equal(view().content.instructionId, "b");
+  assert.equal(view().canApprove, true);
+});
+
+test("a validated displaying snapshot replaces the stop target without enabling approval", t => {
+  const { controls, view, sync, count, socket } = dispatcher(t);
+  controls.refresh();
+  sync("b", "displaying");
+  controls.cancel("a");
+  controls.approve("b");
+  assert.equal(count("visual:cancel"), 0);
+  assert.equal(count("visual:approve"), 0);
+  controls.cancel("b");
+  assert.deepEqual(socket.emitted.at(-1).args[0], { instructionId: "b" });
+  t.mock.timers.tick(500);
+  assert.equal(view().pendingAction, "cancel");
+  assert.equal(count("visual:state:get"), 2);
+});

@@ -200,6 +200,7 @@ export function createVisualControls(socket, sessionId, publish) {
       if (request !== generation || disposed || !socket.connected) return;
       const valid = validSnapshot(snapshot, sessionId);
       if (!valid || snapshot.status === "displaying") {
+        if (valid) update({ content: snapshot.candidate, displayedContent: null });
         // A display can still be in flight. Do not guess or replay a mutation.
         if (recheck && valid) {
           setTimeout(() => {
@@ -209,7 +210,7 @@ export function createVisualControls(socket, sessionId, publish) {
         }
         update({
           pendingAction: "", needsRefresh: true, displayedContent: null,
-          error: "Visual status is unconfirmed. Refresh before taking another action."
+          error: "Visual status is unconfirmed. Refresh to verify the current display."
         });
         return;
       }
@@ -227,14 +228,16 @@ export function createVisualControls(socket, sessionId, publish) {
   }
 
   function act(action, value, emit) {
-    if (disposed || !socket.connected || state.pendingAction || state.needsRefresh) return;
+    if (disposed || !socket.connected || state.pendingAction === "cancel") return;
+    // A scoped stop may supersede an outstanding read or approval, never the reverse.
+    if (action !== "cancel" && (state.pendingAction || state.needsRefresh)) return;
     if (action === "mode") {
       if (!modes.has(value) || value === state.mode) return;
     } else if (!value || value !== state.content?.instructionId ||
                (action === "approve" && !state.canApprove)) return;
 
     const request = ++generation;
-    update({ pendingAction: action, error: "", notice: "" });
+    update({ pendingAction: action, canApprove: false, error: "", notice: "" });
     emit(socket, value, response => {
       if (disposed || request !== generation || !socket.connected) return;
       const confirmed = response?.ok && response.sessionId === sessionId &&
