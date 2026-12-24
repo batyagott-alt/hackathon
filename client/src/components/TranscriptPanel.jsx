@@ -13,7 +13,6 @@ function TranscriptCard({
   item,
   instructions,
   speaker,
-  onApproveInstruction,
   onCancelInstruction
 }) {
   return (
@@ -35,15 +34,9 @@ function TranscriptCard({
               : instruction.status === 'cancelled' ? 'Cancelled' : 'Active'}
           </span>
           <p dir="auto">{instruction.text}</p>
-          {speaker === 'dispatcher' && instruction.status === 'active' && (
+          {speaker === 'dispatcher' && instruction.status === 'active' &&
+            instruction.transcriptIds.at(-1) === item.transcriptId && (
             <div className="instruction-actions">
-              <button
-                className="button button-secondary"
-                type="button"
-                onClick={() => onApproveInstruction(instruction.instructionId)}
-              >
-                Approve instruction audio
-              </button>
               <button
                 className="button button-quiet"
                 type="button"
@@ -66,7 +59,6 @@ function TranscriptPanel({
   instructions,
   speaker,
   onClear,
-  onApproveInstruction,
   onCancelInstruction
 }) {
   const [copyError, setCopyError] = useState('')
@@ -136,7 +128,6 @@ function TranscriptPanel({
             item={item}
             instructions={instructionsByTranscript.get(item.transcriptId) || []}
             speaker={speaker}
-            onApproveInstruction={onApproveInstruction}
             onCancelInstruction={onCancelInstruction}
           />
         ))}

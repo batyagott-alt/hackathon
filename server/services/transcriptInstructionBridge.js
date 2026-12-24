@@ -1,6 +1,6 @@
 "use strict";
 
-const { instructionTtsService } = require("./instructionTtsService");
+const { instructionRegistry } = require("./instructionRegistry");
 const providerTiming = Symbol.for("liveaid.transcription.providerTiming");
 // Match transcriptHandler's grounding budget for a complete utterance.
 // Bound both many short finals and a single large one before analysis.
@@ -217,7 +217,7 @@ function createTranscriptInstructionBridge({
       ) {
         const replacesInstructionId =
           result.replacesInstructionId &&
-          instructionTtsService.isActive(
+          instructionRegistry.isActive(
             result.sessionId,
             result.replacesInstructionId
           )
@@ -336,6 +336,12 @@ function createTranscriptInstructionBridge({
     if (!Number.isFinite(start) || !Number.isFinite(last?.start) ||
         !Number.isFinite(last.duration) || last.duration <= 0 ||
         Math.abs(start - (last.start + last.duration)) > 0.000001) return;
+    // A contiguous empty final can withdraw an interim hypothesis. A late
+    // endpoint covering only part of it cannot confirm the current turn.
+    const duration = event[providerTiming]?.duration;
+    if (entry.interimEnd !== undefined && (!Number.isFinite(duration) ||
+        duration <= 0 || start + duration + 0.000001 < entry.interimEnd)) return;
+    entry.interimEnd = undefined;
     entry.confirmed = true;
     scheduleRelease(entry);
   });

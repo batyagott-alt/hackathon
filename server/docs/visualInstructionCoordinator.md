@@ -11,9 +11,9 @@ active.
 The coordinator uses the existing transcript result's `sessionId` and
 `instructionId` to track one active visual instruction per room. It calls
 `mediaSelection.resolveSelection()` only for a valid `MATCH`.
-The same recognition result is published to the instruction TTS service with
+The same recognition result is published to the instruction registry with
 the same `instructionId`, `transcriptIds`, and text. A replacement ID is
-passed only when the previous TTS instruction remains active; canceled
+passed only when the previous instruction remains active; canceled
 instructions are not treated as active replacements. No second instruction
 detector should process the same transcript.
 No-match and model errors do not display media or stop room/audio handling.
@@ -78,15 +78,12 @@ results without clearing transcript or conversation history. The same active
 `instructionId` is not replayed after reconnect; a new instruction can be
 processed normally. Ending a room drains finalized transcript work within a
 bounded period, then clears the coordinator, transcription, translation, and
-TTS state. If every participant stays disconnected through the configured
+instruction state. If every participant stays disconnected through the configured
 reconnection grace period, session cleanup ends the room as well. Repeating a
 canceled instruction does not show it again; a new `instructionId` starts a
 new proposal.
 
-Visual matching does not synthesize or play TTS. Automatic visual mode never
-approves TTS; instruction speech still requires the existing dispatcher
-approval. Canceling or replacing an instruction clears its visual and TTS
-state. Room controls and PCM use the existing Socket.IO connection, and the
+Canceling or replacing an instruction clears its visual. Room controls and PCM use the existing Socket.IO connection, and the
 transcript socket receives a server-derived identity only after authenticated
 room join. Transcript content cannot be submitted through a client socket
 control.

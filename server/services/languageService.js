@@ -330,8 +330,7 @@ function createLanguageService(options = {}) {
           }
           : {
             ...oldest.routing,
-            ttsRequired: false,
-            ttsStatus: "target_stabilization_capacity_exceeded"
+            reason: "target_stabilization_capacity_exceeded"
           };
         oldest.lastRouteSignature = routeSignature(oldest.routing);
         evictedUpdate = makeRoutingUpdate(session, oldest, oldest.routing);
@@ -429,9 +428,7 @@ function createLanguageService(options = {}) {
       targetLanguageBasis: "unknown",
       translationRequired: null,
       translationTargetLanguage: null,
-      translationRequestKey: null,
-      ttsRequired: null,
-      ttsStatus: "pending_language"
+      translationRequestKey: null
     });
 
     if (utterance.speaker === "citizen") {
@@ -455,9 +452,7 @@ function createLanguageService(options = {}) {
           targetLanguageBasis: "not_needed",
           translationRequired: false,
           translationTargetLanguage: null,
-          translationRequestKey: null,
-          ttsRequired: false,
-          ttsStatus: "not_applicable"
+          translationRequestKey: null
         };
       }
 
@@ -470,9 +465,7 @@ function createLanguageService(options = {}) {
         targetLanguageBasis: "dispatcher_primary",
         translationRequired: true,
         translationTargetLanguage: profile.primaryLanguage,
-        translationRequestKey: `${session.sessionId}:${utterance.transcriptId}:${getLanguageKey(profile.primaryLanguage)}`,
-        ttsRequired: false,
-        ttsStatus: "not_applicable"
+        translationRequestKey: `${session.sessionId}:${utterance.transcriptId}:${getLanguageKey(profile.primaryLanguage)}`
       };
     }
 
@@ -499,14 +492,10 @@ function createLanguageService(options = {}) {
         targetLanguageBasis: citizenCommunication.basis,
         translationRequired: false,
         translationTargetLanguage: null,
-        translationRequestKey: null,
-        ttsRequired: false,
-        ttsStatus: "not_applicable"
+        translationRequestKey: null
       };
     }
 
-    const targetIsCertain = citizenCommunication.basis === "stabilized"
-      || citizenCommunication.basis === "manual_override";
     return {
       status: "translation_required",
       reason: "dispatcher_language_differs_from_citizen",
@@ -516,10 +505,12 @@ function createLanguageService(options = {}) {
       targetLanguageBasis: citizenCommunication.basis,
       translationRequired: true,
       translationTargetLanguage: citizenCommunication.language,
-      translationRequestKey: `${session.sessionId}:${utterance.transcriptId}:${getLanguageKey(citizenCommunication.language)}`,
-      ttsRequired: targetIsCertain,
-      ttsStatus: targetIsCertain ? "required" : "waiting_for_stable_target"
+      translationRequestKey: `${session.sessionId}:${utterance.transcriptId}:${getLanguageKey(citizenCommunication.language)}`
     };
+  }
+
+  function awaitsStableTarget(route) {
+    return route.translationRequired && route.targetLanguageBasis === "provisional";
   }
 
   function routeSignature(route) {
@@ -532,9 +523,7 @@ function createLanguageService(options = {}) {
       route.targetLanguageBasis,
       route.translationRequired,
       route.translationTargetLanguage,
-      route.translationRequestKey,
-      route.ttsRequired,
-      route.ttsStatus
+      route.translationRequestKey
     ]);
   }
 
@@ -561,7 +550,7 @@ function createLanguageService(options = {}) {
     utterance.lastRouteSignature = signature;
 
     const stillPending = route.status === "pending"
-      || route.ttsStatus === "waiting_for_stable_target";
+      || awaitsStableTarget(route);
     let evictedUpdate = null;
     if (stillPending) {
       evictedUpdate = addPendingUtterance(session, utterance);
@@ -728,7 +717,7 @@ function createLanguageService(options = {}) {
       routing = evaluateRoute(session, utterance, false);
       utterance.routing = routing;
       utterance.lastRouteSignature = routeSignature(routing);
-      if (routing.status === "pending" || routing.ttsStatus === "waiting_for_stable_target") {
+      if (routing.status === "pending" || awaitsStableTarget(routing)) {
         const capacityUpdate = addPendingUtterance(session, utterance);
         if (capacityUpdate) {
           capacityUpdates.push(capacityUpdate);
@@ -741,9 +730,7 @@ function createLanguageService(options = {}) {
         sourceLanguage: detectedLanguage,
         translationRequired: null,
         translationTargetLanguage: null,
-        translationRequestKey: null,
-        ttsRequired: null,
-        ttsStatus: "not_applicable"
+        translationRequestKey: null
       };
     }
 

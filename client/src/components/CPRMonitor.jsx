@@ -1,3 +1,4 @@
+import VisualSafetyNotice from "./VisualSafetyNotice.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CPR_DEMO_BPM,
@@ -116,6 +117,7 @@ function CPRMonitor({ visual, state, speaker, onResetTimer, monitorError = "" })
 
   return (
     <div className="cpr-monitor">
+      <VisualSafetyNotice media={visual} monitor />
       <div className="cpr-monitor__animation">
         {animationUnavailable ? (
           <p className="cpr-monitor__asset-message" role="status">
@@ -131,12 +133,6 @@ function CPRMonitor({ visual, state, speaker, onResetTimer, monitorError = "" })
       </div>
 
       <div className="cpr-monitor__readout">
-        {visual.medicalReviewStatus === "unreviewed_prototype" && (
-          <p className="cpr-monitor__medical-warning" role="alert">
-            {visual.medicalReviewWarning
-              || "Unreviewed prototype medical visual. Not clinically validated; for demonstration only. Follow dispatcher instructions, not this animation alone."}
-          </p>
-        )}
         <p className="cpr-monitor__label">DEMO ELAPSED TIME</p>
         <time className="cpr-monitor__time" dir="ltr" aria-live="off">
           {formatCPRTime(elapsedMs)}
@@ -151,9 +147,6 @@ function CPRMonitor({ visual, state, speaker, onResetTimer, monitorError = "" })
           <span>Prototype rhythm · {CPR_DEMO_BPM} BPM</span>
         </div>
 
-        <p className="cpr-monitor__disclaimer">
-          Prototype only — not a real patient monitor or clinical pace.
-        </p>
 
         {isDispatcher && (
           <div className="cpr-monitor__controls">

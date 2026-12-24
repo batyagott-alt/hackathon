@@ -13,3 +13,10 @@ test('only matching dispatcher recovery clears AI error and preserves other erro
   assert.deepEqual(next, { aiError: null, error: state.error })
   assert.equal(applyAiRecovery(next, event, 'a', 'dispatcher'), next)
 })
+
+test('incomplete recovery preserves independent translation and provider errors', () => {
+  const event = { sessionId: 'a', code: 'INSTRUCTION_ANALYSIS_INCOMPLETE' }
+  const state = { analysisWarning: 'Please repeat', error: 'Translation failed', aiError: { errorId: 'new' } }
+  assert.equal(applyAiRecovery(state, event, 'b', 'dispatcher'), state)
+  assert.deepEqual(applyAiRecovery(state, event, 'a', 'dispatcher'), { ...state, analysisWarning: '' })
+})

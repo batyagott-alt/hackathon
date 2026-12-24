@@ -151,7 +151,7 @@ test("English transcription and 150 ms endpointing ignore legacy environment ove
   }
 });
 
-test("both speaker streams use the same fixed English Deepgram configuration", () => {
+test("English streams use Nova-3 with keyterms only for the dispatcher", () => {
   const originalApiKey = process.env.DEEPGRAM_API_KEY;
   process.env.DEEPGRAM_API_KEY = "test-only-mock-key";
   try {
@@ -177,10 +177,10 @@ test("both speaker streams use the same fixed English Deepgram configuration", (
       smart_format: "true",
       endpointing: "150"
     };
-    assert.deepEqual(
-      Object.fromEntries(new URL(dispatcherSocket.url).searchParams),
-      expected
-    );
+    const dispatcherQuery = new URL(dispatcherSocket.url).searchParams;
+    assert.deepEqual(dispatcherQuery.getAll("keyterm"), ["CPR", "AED", "defibrillator", "chest compressions"]);
+    dispatcherQuery.delete("keyterm");
+    assert.deepEqual(Object.fromEntries(dispatcherQuery), expected);
     assert.deepEqual(
       Object.fromEntries(new URL(citizenSocket.url).searchParams),
       expected

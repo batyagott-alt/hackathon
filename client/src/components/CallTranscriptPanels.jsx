@@ -24,7 +24,6 @@ function CallTranscriptPanels({ socket, sessionId, speaker }) {
         instructions={transcript.instructions}
         speaker={speaker}
         onClear={transcript.clearTranscripts}
-        onApproveInstruction={transcript.approveInstruction}
         onCancelInstruction={transcript.cancelInstruction}
       />
     </div>

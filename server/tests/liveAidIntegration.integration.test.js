@@ -9,8 +9,8 @@ const { Server } = require("socket.io");
 const { io: ioClient } = require("../../client/node_modules/socket.io-client");
 
 const roomService = require("../services/roomService");
-const instructionTtsService = require("../services/instructionTtsService")
-  .instructionTtsService;
+const instructionRegistry = require("../services/instructionRegistry")
+  .instructionRegistry;
 const { createInstructionCoordinator } = require("../services/instructionCoordinator");
 const { createTranscriptInstructionBridge } = require("../services/transcriptInstructionBridge");
 const { transcriptionService } = require("../services/transcriptionService");
@@ -630,7 +630,6 @@ test("server integration isolates rooms and coordinates final transcripts and cl
     assert.equal((await proposalB).instructionId, instructionB1.instructionId);
     assert.equal((await displayB).instructionId, instructionB1.instructionId);
     assert.equal(monitors.get(citizenA).count("visual:display"), 1);
-    assert.equal(monitors.get(citizenB).count("instruction:audio"), 0);
 
     const clearB1 = waitForEvent(
       citizenB,
@@ -658,7 +657,6 @@ test("server integration isolates rooms and coordinates final transcripts and cl
       matchingCalls.filter((item) => item.sessionId === roomB.sessionId).length,
       2
     );
-    assert.equal(monitors.get(citizenB).count("instruction:audio"), 0);
 
     const clearCancelled = waitForEvent(
       citizenB,
@@ -702,7 +700,7 @@ test("server integration isolates rooms and coordinates final transcripts and cl
       "visual:clear",
       (event) => event.instructionId === instructionB3.instructionId
     );
-    const manuallyCancelledTtsB3 = waitForEvent(
+    const manuallyCancelledInstructionB3 = waitForEvent(
       citizenB,
       "instruction:cancelled",
       (event) => event.instructionId === instructionB3.instructionId
@@ -713,7 +711,7 @@ test("server integration isolates rooms and coordinates final transcripts and cl
     });
     assert.equal(manualCancellation.ok, true);
     assert.equal((await manuallyClearedB3).instructionId, instructionB3.instructionId);
-    assert.equal((await manuallyCancelledTtsB3).instructionId, instructionB3.instructionId);
+    assert.equal((await manuallyCancelledInstructionB3).instructionId, instructionB3.instructionId);
 
     const instructionB4Wait = waitForEvent(
       dispatcherB,
@@ -741,7 +739,7 @@ test("server integration isolates rooms and coordinates final transcripts and cl
       "visual:clear",
       (event) => event.instructionId === instructionB4.instructionId
     );
-    const visuallyCancelledTtsB4 = waitForEvent(
+    const visuallyCancelledInstructionB4 = waitForEvent(
       citizenB,
       "instruction:cancelled",
       (event) => event.instructionId === instructionB4.instructionId
@@ -751,7 +749,7 @@ test("server integration isolates rooms and coordinates final transcripts and cl
     });
     assert.equal(visualCancellation.ok, true);
     assert.equal((await visuallyClearedB4).instructionId, instructionB4.instructionId);
-    assert.equal((await visuallyCancelledTtsB4).instructionId, instructionB4.instructionId);
+    assert.equal((await visuallyCancelledInstructionB4).instructionId, instructionB4.instructionId);
 
     const dispatcherAHistory = mockTranscription.getTranscriptHistory(roomA.sessionId);
     assert.equal(dispatcherAHistory.length, 1);
@@ -980,7 +978,7 @@ test("server integration isolates rooms and coordinates final transcripts and cl
     removeRoomListener();
     Object.assign(transcriptionService, originalMethods);
     for (const sessionId of roomIds) {
-      instructionTtsService.cleanupSession(sessionId);
+      instructionRegistry.cleanupSession(sessionId);
     }
   }
 });

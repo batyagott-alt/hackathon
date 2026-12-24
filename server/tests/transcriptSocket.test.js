@@ -10,8 +10,7 @@ const {
 } = require("../socket/transcriptSocket");
 const { transcriptionService } = require("../services/transcriptionService");
 const { translationService } = require("../services/translationService");
-const { ttsService } = require("../services/ttsService");
-const { instructionTtsService } = require("../services/instructionTtsService");
+const { instructionRegistry } = require("../services/instructionRegistry");
 
 function createSocket(id, context) {
   const handlers = new Map();
@@ -522,9 +521,8 @@ test("instruction cancellation does not cancel later dispatcher conversation tra
     translate: translationService.translate,
     cancelRequest: translationService.cancelRequest,
     translationCancelSession: translationService.cancelSession,
-    ttsCancelSession: ttsService.cancelSession,
-    cancelInstruction: instructionTtsService.cancelInstruction,
-    instructionCleanupSession: instructionTtsService.cleanupSession
+    cancelInstruction: instructionRegistry.cancelInstruction,
+    instructionCleanupSession: instructionRegistry.cleanupSession
   };
   const listeners = new Map();
   const emitted = [];
@@ -550,13 +548,11 @@ test("instruction cancellation does not cancel later dispatcher conversation tra
     return 0;
   };
   translationService.cancelSession = () => 0;
-  ttsService.cancelSession = () => 0;
-  instructionTtsService.cancelInstruction = () => ({
+  instructionRegistry.cancelInstruction = () => ({
     status: "cancelled",
     alreadyCancelled: false,
-    generationCancelled: false
   });
-  instructionTtsService.cleanupSession = () => 0;
+  instructionRegistry.cleanupSession = () => 0;
 
   try {
     const io = {
@@ -595,8 +591,6 @@ test("instruction cancellation does not cancel later dispatcher conversation tra
         translationTargetLanguage: "fr",
         translationRequestKey: "conversation-correction-42",
         sourceLanguage: "en",
-        ttsRequired: false,
-        ttsStatus: "not_applicable"
       }
     };
     for (const listener of listeners.get("transcript") || []) {
@@ -624,8 +618,7 @@ test("instruction cancellation does not cancel later dispatcher conversation tra
       cancelRequest: original.cancelRequest,
       cancelSession: original.translationCancelSession
     });
-    ttsService.cancelSession = original.ttsCancelSession;
-    Object.assign(instructionTtsService, {
+    Object.assign(instructionRegistry, {
       cancelInstruction: original.cancelInstruction,
       cleanupSession: original.instructionCleanupSession
     });
@@ -640,9 +633,8 @@ test("socket instruction cancellation is isolated to its instruction and preserv
     translate: translationService.translate,
     cancelRequest: translationService.cancelRequest,
     translationCancelSession: translationService.cancelSession,
-    ttsCancelSession: ttsService.cancelSession,
-    cancelInstruction: instructionTtsService.cancelInstruction,
-    instructionCleanupSession: instructionTtsService.cleanupSession
+    cancelInstruction: instructionRegistry.cancelInstruction,
+    instructionCleanupSession: instructionRegistry.cleanupSession
   };
   const emitted = [];
   let cancelCalls = 0;
@@ -652,12 +644,11 @@ test("socket instruction cancellation is isolated to its instruction and preserv
   translationService.translate = async () => ({ status: "translated", translatedText: "translated" });
   translationService.cancelRequest = () => 0;
   translationService.cancelSession = () => 0;
-  ttsService.cancelSession = () => 0;
-  instructionTtsService.cancelInstruction = (sessionId, instructionId) => {
+  instructionRegistry.cancelInstruction = (sessionId, instructionId) => {
     cancelCalls += 1;
     return { status: "cancelled", sessionId, instructionId };
   };
-  instructionTtsService.cleanupSession = () => 0;
+  instructionRegistry.cleanupSession = () => 0;
 
   try {
     const io = {
@@ -699,8 +690,7 @@ test("socket instruction cancellation is isolated to its instruction and preserv
       cancelRequest: original.cancelRequest,
       cancelSession: original.translationCancelSession
     });
-    ttsService.cancelSession = original.ttsCancelSession;
-    Object.assign(instructionTtsService, {
+    Object.assign(instructionRegistry, {
       cancelInstruction: original.cancelInstruction,
       cleanupSession: original.instructionCleanupSession
     });
@@ -735,8 +725,8 @@ test("socket replacement explicitly supersedes only the named active instruction
       text: "Use the north entrance."
     });
     assert.equal(replacement.replacedInstructionId, "instruction-z");
-    assert.equal(instructionTtsService.isActive(sessionId, "instruction-z"), false);
-    assert.equal(instructionTtsService.isActive(sessionId, "instruction-a"), true);
+    assert.equal(instructionRegistry.isActive(sessionId, "instruction-z"), false);
+    assert.equal(instructionRegistry.isActive(sessionId, "instruction-a"), true);
 
     const cancellationEvents = io.emitted.filter(
       (event) => event.event === "instruction:cancelled"
@@ -749,12 +739,12 @@ test("socket replacement explicitly supersedes only the named active instruction
       instructionId: "instruction-z"
     });
     assert.equal(delayedCancellation.status, "superseded");
-    assert.equal(instructionTtsService.isActive(sessionId, "instruction-a"), true);
+    assert.equal(instructionRegistry.isActive(sessionId, "instruction-a"), true);
     assert.equal(
       io.emitted.filter((event) => event.event === "instruction:cancelled").length,
       1
     );
   } finally {
-    instructionTtsService.cleanupSession(sessionId);
+    instructionRegistry.cleanupSession(sessionId);
   }
 });

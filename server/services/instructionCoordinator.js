@@ -92,6 +92,7 @@ function createInstructionCoordinator({
         instructionText: "",
         lifecycleRevision: 0,
         aiErrorId: null,
+        incompleteWarning: false,
         matchRevision: 0,
         matchStatus: "idle",
         candidate: null
@@ -367,6 +368,7 @@ function createInstructionCoordinator({
       result.status === "INCOMPLETE" &&
       result.reason === "ANALYSIS_INCOMPLETE"
     ) {
+      session.incompleteWarning = true;
       await notify(sessionId, "dispatcher", "transcript:error", {
         sessionId,
         code: "INSTRUCTION_ANALYSIS_INCOMPLETE",
@@ -376,6 +378,13 @@ function createInstructionCoordinator({
       return result;
     }
 
+    if (session.incompleteWarning && validatedAnalysis.has(result) &&
+        result.sessionId === sessionId && ["MATCH", "CANCELLED"].includes(result.status)) {
+      session.incompleteWarning = false;
+      void notify(sessionId, "dispatcher", "transcript:recovered", {
+        sessionId, code: "INSTRUCTION_ANALYSIS_INCOMPLETE"
+      });
+    }
     if (
       previousErrorId && session.aiErrorId === previousErrorId &&
       result.sessionId === sessionId && validatedAnalysis.has(result) &&

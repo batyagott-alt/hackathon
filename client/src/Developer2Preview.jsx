@@ -123,7 +123,6 @@ export default function Developer2Preview() {
             instructions={session.instructions}
             speaker={speaker}
             onClear={session.clearTranscripts}
-            onApproveInstruction={session.approveInstruction}
             onCancelInstruction={session.cancelInstruction}
           />
         </div>

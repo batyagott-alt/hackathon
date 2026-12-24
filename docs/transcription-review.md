@@ -21,7 +21,7 @@ npm --prefix client run build
 שתי ההתקנות צריכות להסתיים בהצלחה. בשתי חבילות הבדיקות צפויים אפס כישלונות, והבנייה אמורה להפיק את client/dist. לבדיקות ממוקדות אפשר להריץ גם את הפקודה הבאה.
 
 ```sh
-node --test server/tests/audioTransport.test.js server/tests/deepgramService.test.js server/tests/languageService.test.js server/tests/transcriptionService.test.js server/tests/translationService.test.js server/tests/ttsService.test.js server/tests/instructionTtsService.test.js server/tests/instructionAudioPlayer.test.js client/src/services/audioChunkStreamer.test.js client/src/services/voiceCallSession.test.js
+node --test server/tests/audioTransport.test.js server/tests/deepgramService.test.js server/tests/languageService.test.js server/tests/transcriptionService.test.js server/tests/translationService.test.js server/tests/instructionRegistry.test.js client/src/services/audioChunkStreamer.test.js client/src/services/voiceCallSession.test.js
 ```
 
 ההגשה הנוכחית תומכת באנגלית בלבד. `npm --prefix server start` משתמש ב־Deepgram עם `language=en` ו־`endpointing=150` לשני המשתתפים. ערכי environment ישנים לשפה, endpointing או hints אינם משנים את ההגדרה. אין צורך להגדיר שירות תרגום לבדיקות התמלול. אפשר להפעיל `DEEPGRAM_TRACE=true` למדידת זמנים ללא תוכן השיחה; השאירי את `DEEPGRAM_DEBUG_TRANSCRIPTS` כבוי והשתמשי בנתוני דמה בלבד.

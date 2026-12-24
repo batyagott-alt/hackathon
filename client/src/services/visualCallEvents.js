@@ -93,7 +93,8 @@ export function subscribeToVisualCallEvents(
       subscribe(event, (payload) => {
         if (
           payload?.sessionId === sessionId &&
-          payload.instructionId === activeInstructionId
+          typeof payload.instructionId === "string" && payload.instructionId.trim() &&
+          (!activeInstructionId || payload.instructionId === activeInstructionId)
         ) {
           clear({ ...payload, reason: event });
         }

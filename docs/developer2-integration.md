@@ -3,7 +3,7 @@
 The production server attaches transcript handling to the authenticated room
 Socket.IO connection. English transcription and original transcript display
 serve both participants. Voice calls, visual assistance, and dispatcher
-instruction approval remain available.
+visual approval remain available.
 
 ## Production client wiring
 
@@ -26,11 +26,7 @@ connect, or disconnect a socket or microphone. Its listeners are removed on
 component cleanup. English is fixed on the server for both speakers; legacy
 profile and language-override messages cannot enable multilingual behavior.
 
-The existing actions preserve server approval requirements: translated speech
-uses the dispatcher's **Confirm and prepare speech** control, and instruction
-audio uses **Approve instruction audio**. The instruction player handles only
-server-delivered `instruction:audio`; automatic visual mode does not approve or
-start TTS. The App keeps the visual assistance components mounted alongside
+The dispatcher approves visuals separately from the live call. The App keeps the visual assistance components mounted alongside
 these panels, and `/visual-demo` continues to use its standalone page.
 
 ## Production server services
@@ -88,8 +84,7 @@ cases are a smoke test, not a general accuracy estimate.
 - `server/services/translationService.js` remains available for compatibility;
   English-only production routing does not request translation. Voice calls
   are separate from translated transcript display.
-- `server/services/instructionTtsService.js` isolates instruction lifecycle,
-  translation matching, and instruction-specific TTS state.
+- `server/services/instructionRegistry.js` tracks active, replaced and cancelled instructions.
 - `server/socket/transcriptSocket.js` validates participant context, routes
   existing transcript/translation events, and enforces instruction state.
 - `server/services/transcriptInstructionBridge.js` owns one server-wide
@@ -155,8 +150,8 @@ await endTranscriptionSession(sessionId);
 ```
 
 `endTranscriptionSession(sessionId)` is idempotent and cleans up Deepgram
-streams, language state, transcript history, translations, TTS, instructions,
-pending TTS timers, participant state, and the reconnection timer. It
+streams, language state, transcript history, translations, instructions,
+participant state, and the reconnection timer. It
 disconnects session sockets and rejects late reconnects. A bounded in-memory
 tombstone cache prevents recently ended sessions from being reopened. Call
 this function only for permanent termination; production room termination
@@ -191,25 +186,19 @@ The final transcript shape remains:
 }
 ```
 
-Existing Socket.IO event names are unchanged, including `transcript:update`,
-`speech:start`, `speech:end`, `instruction:update`, `instruction:audio`, and
+The socket delivers `transcript:update`,
+`speech:start`, `speech:end`, `instruction:update`, and
 `instruction:cancelled`.
 
 ## Internal instruction handoff contract
 
 The production server bridge invokes this existing internal contract with the
 same recognized `sessionId`, `instructionId`, `transcriptIds`, and `text` for
-visual matching and instruction TTS. It passes `replacesInstructionId` when
-the prior instruction is still active in TTS; already-cancelled instructions
-are not named as active replacements. It routes detected cancellation to
-both cleanup paths. A visual cancellation also cancels the matching pending
-TTS instruction.
-Automatic visual mode only changes display behavior; it never approves or
-starts TTS. Existing dispatcher approval for TTS remains required.
+visual matching and instruction tracking.
 
 Do not infer replacement order from `instructionId` strings. The detector
 provides `replacesInstructionId` explicitly, and the bridge preserves it when
-the instruction remains active in TTS.
+the instruction remains active in the registry.
 
 ```js
 const {
@@ -240,28 +229,14 @@ cancelInstruction(io, { sessionId, instructionId: "instruction-b" });
 The first instruction may omit `replacesInstructionId`. If a session already
 has an active instruction, a new ID must name that exact active ID in
 `replacesInstructionId`; a missing or stale value is rejected. Replacement
-supersedes the previous instruction, cancels its pending generation, clears
-its server-side audio, and broadcasts `instruction:cancelled` for the
-superseded ID. Superseded instructions cannot be approved or played. A delayed
+supersedes the previous instruction and broadcasts `instruction:cancelled`. A delayed
 cancellation for an older ID affects only that ID and never the current one.
 Duplicate cancellations are idempotent.
 
 Cancellation from a connected dispatcher uses
 `instruction:cancelled` with `{ sessionId, instructionId }`. Trusted server code
 may call `cancelInstruction(io, payload)`. Cancellation does not cancel
-ordinary conversation translation or TTS.
-
-### Instruction translation safety
-
-Instruction TTS uses only a verified existing conversation translation whose
-`transcriptId`, original text, source language, and target language match. If
-the source and target languages match, the original text may be spoken in that
-same language. If they differ, the exact original wording must have a matching
-successful translation before generation is allowed. Otherwise approval
-returns `INSTRUCTION_TRANSLATION_PENDING`; retry after the ordinary
-`translation:update` arrives. Instruction text that is a paraphrase or does
-not exactly match one of its supplied `transcriptIds` is not synthesized.
-No translation is fabricated and no additional provider is called.
+ordinary conversation translation.
 
 ## Production and preview-only files
 
@@ -274,8 +249,6 @@ Production integration components:
 - `client/src/hooks/useTranscript.js` — reusable hook for an existing socket.
 - `client/src/services/transcriptState.js` — session/speaker/stream-scoped
   interim state and bounded final transcript history.
-- `client/src/services/instructionAudioPlayer.js` — instruction-only playback
-  queue and cancellation.
 - `client/src/components/TranscriptPanel.jsx` — original transcript and
   dispatcher-only instruction controls.
 - The listed `server/services/` and `server/socket/` modules above.
