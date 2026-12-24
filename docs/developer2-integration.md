@@ -44,9 +44,10 @@ these panels, and `/visual-demo` continues to use its standalone page.
   and `vad_events`. Smart formatting handles punctuation. No separate VAD
   events or language hints are requested.
 
-  The instruction bridge waits 300 ms after a dispatcher speech endpoint.
-  Further speech restarts the wait and adjacent final fragments are grouped
-  for analysis only. Live captions and translation retain their original events.
+  The instruction bridge waits 300 ms after a dispatcher endpoint with terminal
+  punctuation and 600 ms otherwise. New interim speech pauses release until a
+  new final and confirmed endpoint arrive. Grouping preserves the original
+  segment IDs and only affects analysis. Captions and translation remain live.
   A Hebrew and English negation guard suppresses positive matches from
   recognized negative phrases. This heuristic cannot detect omitted words
   or guarantee correct interpretation. Explicit cancellation remains available.

@@ -49,7 +49,7 @@ instruction before approval.
 
 The Bridge holds a standalone dispatcher “don't” or “do not” for the next
 segment in the same session, stream and provider epoch. It keeps both source
-IDs and uses the existing 300 ms window after the continuation. The prefix
+IDs and waits 300 ms after a punctuated continuation or 600 ms otherwise. The prefix
 alone triggers no provider call.
 
 The coordinator blocks approval and automatic display while the target is

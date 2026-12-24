@@ -104,6 +104,16 @@ const PORT = process.env.PORT || 3000;
 if (require.main === module) {
   server.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
+    if (process.env.VISUAL_TRACE === "true") {
+      const { eligibleCatalog } = require("./services/mediaSelection");
+      const ids = new Set(eligibleCatalog().map(item => item.id));
+      console.info("visual:startup", {
+        pid: process.pid, prototypeEnabled: process.env.VISUAL_PROTOTYPE_DEMO_MODE === "true",
+        automaticAllowed: process.env.VISUAL_DEMO_MODE === "true",
+        eligible: ids.size, cpr: ids.has("cpr"), handwashing: ids.has("wash-hands"),
+        locator: ids.has("aed-locator")
+      });
+    }
   });
 }
 

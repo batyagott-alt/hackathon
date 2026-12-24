@@ -10,7 +10,7 @@ const { resolveSelection } = require("../services/mediaSelection");
 
 const unavailable = { code: "VISUAL_APPROVAL_NOT_AVAILABLE" };
 const drain = () => new Promise(resolve => setImmediate(resolve));
-const noMatch = { status: "NO_MATCH", text: null, transcriptIds: [], mediaId: null };
+const noMatch = { status: "NO_MATCH", text: null, transcriptIds: [], intent: "NONE" };
 
 function setup(t, beforeDisplay) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1700000000000 });
@@ -76,7 +76,8 @@ function setup(t, beforeDisplay) {
   }
   async function tick(ms = 300) { t.mock.timers.tick(ms); await drain(); }
   async function propose(id = "a", text = "Open the door.", mediaId = "open-door") {
-    replies.push({ status: "MATCH", text, transcriptIds: [send(text, id)], mediaId });
+    replies.push({ status: "MATCH", text, transcriptIds: [send(text, id)],
+      intent: mediaId === "share-location" ? "SEND_CURRENT_PHONE_LOCATION" : "OPEN_DOOR_FOR_ACCESS" });
     await tick();
     const proposal = events.findLast(x => x.event === "visual:proposal" && x.id === id);
     assert.equal(proposal?.payload.mediaId, mediaId);
@@ -101,7 +102,7 @@ for (const prefix of ["Don't", "Do not."]) {
     await assert.rejects(coordinator.approve("a", id), unavailable);
     await tick(1);
     assert.equal(calls.length, 2);
-    assert.ok(calls[1].catalog.some(item => item.id === "open-door"));
+    assert.ok(calls[1].allowedTranscriptIds.length);
     assert.deepEqual(calls[1].conversation.at(-1).transcriptIds, [first, last]);
     assert.equal(events.find(e => e.event === "instruction:cancelled")?.payload.instructionId, id);
     assert.equal(events.filter(e => e.event === "visual:clear" && e.payload.instructionId === id).length, 2);
@@ -117,7 +118,7 @@ test("a grounded DeepSeek cancellation retains both segment IDs and cancels exac
   await tick(1800);
   const last = send("open the door.");
   replies.push({ status: "CANCELLED", text: "Don't open the door.",
-    transcriptIds: [first, last], mediaId: null });
+    transcriptIds: [first, last], intent: "NONE" });
   await tick();
   assert.deepEqual(events.filter(e => e.event === "instruction:cancelled")
     .map(e => e.payload.instructionId), [id]);
@@ -147,7 +148,7 @@ test("a positive MATCH from the prohibited suffix cannot display or unlock the o
   send("Don't.");
   await tick(1800);
   const tx = send("open the door.");
-  replies.push({ status: "MATCH", text: "open the door.", transcriptIds: [tx], mediaId: "open-door" });
+  replies.push({ status: "MATCH", text: "open the door.", transcriptIds: [tx], intent: "OPEN_DOOR_FOR_ACCESS" });
   await tick();
   await assert.rejects(coordinator.approve("a", id), unavailable);
   assert.deepEqual(events.filter(e => e.event.startsWith("visual:")).map(e => e.event), ["visual:proposal"]);
@@ -159,7 +160,7 @@ test("a separate grounded replacement still uses the single-call media selection
   send("Do not");
   await tick(1700);
   const tx = send("open the door. Share your location.");
-  replies.push({ status: "MATCH", text: "Share your location.", transcriptIds: [tx], mediaId: "share-location" });
+  replies.push({ status: "MATCH", text: "Share your location.", transcriptIds: [tx], intent: "SEND_CURRENT_PHONE_LOCATION" });
   await tick();
   const next = events.findLast(e => e.event === "visual:proposal").payload;
   assert.equal(next.mediaId, "share-location");
@@ -329,7 +330,7 @@ test("the workflow cannot report displayed without a citizen socket", async t =>
   workflow.attachSocketServer({ in: () => ({ fetchSockets: async () => sockets }) });
   t.after(() => workflow.closeSession("offline"));
   const text = "Open the door.";
-  replies.push({ status: "MATCH", text, transcriptIds: ["tx"], mediaId: "open-door" });
+  replies.push({ status: "MATCH", text, transcriptIds: ["tx"], intent: "OPEN_DOOR_FOR_ACCESS" });
   const { instructionId } = await workflow.processTranscript({
     sessionId: "offline", speaker: "dispatcher", transcriptId: "tx", text, language: "en",
     isFinal: true, speechFinal: true, confidence: 1, timestamp: Date.now()

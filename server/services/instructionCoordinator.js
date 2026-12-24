@@ -444,11 +444,13 @@ function createInstructionCoordinator({
       return result;
     }
 
+    const retryMissingVisual = session.activeInstructionId === result.instructionId &&
+      session.matchStatus === "no-match";
     if (session.activeInstructionId === result.instructionId) {
       if (session.matchStatus === "disconnected") {
         return { ...result, visualStatus: "not-restored" };
       }
-      if (session.matchStatus !== "unavailable") {
+      if (!retryMissingVisual && session.matchStatus !== "unavailable") {
         return result;
       }
     } else {
@@ -486,18 +488,22 @@ function createInstructionCoordinator({
     session.matchStatus = "matching";
     const instructionId = result.instructionId;
     try {
-      await instructionResultHandler(result);
+      if (!retryMissingVisual) await instructionResultHandler(result);
     } catch (error) {
       onInstructionResultError(error, { sessionId, result });
     }
 
     let match;
+    const matchingStarted = performance.now();
     try {
       match = await matchVisualInstruction({
         sessionId,
         instructionId,
         text: result.text
       }, result);
+      if (process.env.VISUAL_TRACE === "true") console.info("visual:catalog", {
+        matched: Boolean(match), ms: Math.round(performance.now() - matchingStarted)
+      });
     } catch (error) {
       onMatchingError(error, { sessionId, instructionId });
       if (
@@ -561,6 +567,9 @@ function createInstructionCoordinator({
         !allowUnreviewedMedicalPrototypes ||
         session.mode === "automatic")
     ) {
+      if (process.env.VISUAL_TRACE === "true") console.info("visual:blocked", {
+        prototypeEnabled: allowUnreviewedMedicalPrototypes, automatic: session.mode === "automatic"
+      });
       session.matchStatus = "no-match";
       await notify(sessionId, "dispatcher", "visual:no-match", {
         sessionId,

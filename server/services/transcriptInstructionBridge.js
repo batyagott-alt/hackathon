@@ -73,6 +73,16 @@ function createTranscriptInstructionBridge({
   // receive the original events immediately, with their original boundaries.
   const pending = new Map();
   const aggregationMs = 300;
+  // An acoustic endpoint may be a short pause inside a sentence. Unicode
+  // sentence punctuation is a timing hint only, never an instruction decision.
+  const sentenceEnd = /\p{Sentence_Terminal}[\p{Pe}\p{Pf}"']*$/u;
+  function traceBoundary(event, entry) {
+    if (process.env.VISUAL_TRACE === "true") {
+      console.info("visual:utterance", {
+        event, segments: entry.segments.length, waitMs: entry.waitMs ?? null
+      });
+    }
+  }
   function sameSource(entry, event) {
     return entry.last.streamId === event.streamId &&
       entry.last[providerTiming]?.providerEpoch === event[providerTiming]?.providerEpoch;
@@ -86,6 +96,7 @@ function createTranscriptInstructionBridge({
     if (!entry?.confirmed || entry.unresolved) return;
     discardPending(sessionId);
     if (entry.interrupted) return;
+    traceBoundary("release", entry);
     // Keep partial segments out of the session-wide analysis buffer until
     // the provider confirms a boundary within this stream and epoch.
     for (const segment of entry.segments) {
@@ -101,7 +112,10 @@ function createTranscriptInstructionBridge({
   function scheduleRelease(entry) {
     clearTimeout(entry.timer);
     if (entry.confirmed && !entry.unresolved) {
-      entry.timer = setTimeout(() => release(entry.last.sessionId), aggregationMs);
+      const complete = entry.interrupted || sentenceEnd.test(entry.last.text.trim());
+      entry.waitMs = complete ? aggregationMs : 2 * aggregationMs;
+      traceBoundary("endpoint", entry);
+      entry.timer = setTimeout(() => release(entry.last.sessionId), entry.waitMs);
     }
   }
 
@@ -141,7 +155,9 @@ function createTranscriptInstructionBridge({
       entry = { segments: [], interrupted: true };
     }
     entry ??= { segments: [], characters: 0 };
-    if (entry.last && entry.last.transcriptId === transcript.transcriptId) return;
+    if (entry.last && (entry.last.transcriptId === transcript.transcriptId ||
+        entry.segments.some(segment => segment.transcriptId === transcript.transcriptId))) return;
+    entry.interimEnd = undefined;
     entry.unresolved = false;
     if (!entry.interrupted) {
       const size = entry.characters + transcript.text.length + (entry.segments.length ? 1 : 0);
@@ -292,7 +308,21 @@ function createTranscriptInstructionBridge({
   const unsubscribeActivity = transcriptionService.on("transcript", event => {
     if (event.speaker === "dispatcher" && !event.isFinal && event.text?.trim()) {
       const entry = pending.get(event.sessionId);
-      if (entry && sameSource(entry, event)) scheduleRelease(entry);
+      if (!entry || !sameSource(entry, event)) return;
+      const last = entry.last[providerTiming];
+      const interim = event[providerTiming];
+      const end = Number.isFinite(interim?.start) && Number.isFinite(interim.duration) &&
+        interim.duration > 0 ? interim.start + interim.duration : Infinity;
+      if (Number.isFinite(last?.start) && Number.isFinite(last.duration) &&
+          end <= last.start + last.duration) return;
+      const continuing = entry.interimEnd !== undefined;
+      entry.interimEnd = Math.max(entry.interimEnd ?? 0, end);
+      if (continuing) return;
+      // Never release the previous endpoint while a new hypothesis is
+      // outstanding. Only finalized words may enter the transcript history.
+      clearTimeout(entry.timer);
+      entry.confirmed = false;
+      traceBoundary("continued", entry);
     }
   });
   const unsubscribeEndpoint = transcriptionService.on("speech:end", event => {

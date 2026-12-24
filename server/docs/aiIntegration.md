@@ -2,12 +2,16 @@
 
 ## Responsibilities
 
-Each analysis sends the conversation and eligible English catalog descriptions
-to DeepSeek in one request. The provider returns `status`, `text`, `transcriptIds`
-and `mediaId`. Only a grounded MATCH can carry a selection. A missing, null,
-ambiguous or unknown ID produces no visual. DeepSeek must abstain when the
-action has no unique match. The server checks catalog membership and exclusions,
-but cannot independently verify semantic equivalence.
+Each analysis sends the conversation, permitted dispatcher transcript IDs and
+a closed vocabulary of actions to DeepSeek in one structured request. The
+response schema requires `status`, `text`, `transcriptIds` and `intent`.
+Only a grounded MATCH with a recognized action can bind a visual.
+`OTHER` represents an unsupported action and `NONE` accompanies other statuses.
+Legacy three-field extractions remain text-only. Invalid actions, duplicate
+fields and model-supplied media IDs are rejected. The local mapping in
+`dispatcherIntents.js` resolves each action to one approval-gated ID.
+The server rechecks eligibility and exclusions before proposing it.
+The dispatcher must still verify that the proposed visual fits the situation.
 
 The selected record stays private to the validated result. The handler transfers
 it to the corresponding instruction after grounding and negation checks.

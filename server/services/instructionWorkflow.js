@@ -19,6 +19,7 @@ const coordinator = createInstructionCoordinator({
     if (!socketServer) {
       throw new Error("The Socket.IO server has not been attached.");
     }
+    const started = performance.now();
     const sockets = await socketServer.in(sessionId).fetchSockets();
     let sent = false;
     for (const socket of sockets) {
@@ -29,6 +30,9 @@ const coordinator = createInstructionCoordinator({
         socket.emit(event, payload);
         sent = true;
       }
+    }
+    if (process.env.VISUAL_TRACE === "true" && event.startsWith("visual:")) {
+      console.info("visual:delivery", { event, role, sent, ms: Math.round(performance.now() - started) });
     }
     return sent;
   }
