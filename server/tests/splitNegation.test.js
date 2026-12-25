@@ -41,7 +41,7 @@ function setup(t, beforeDisplay, allowUnreviewedMedicalPrototypes = false) {
     matchVisualInstruction: resolveSelection, getRoomStatus: () => "active",
     allowAutomaticMode: true,
     async emitToRole(id, role, event, payload, shouldDeliver) {
-      if (event === "visual:display" && beforeDisplay) await beforeDisplay();
+      if (event === "visual:display" && beforeDisplay && (await beforeDisplay()) === false) return false;
       if (!shouldDeliver()) return false;
       events.push({ id, role, event, payload });
       return true;
@@ -439,4 +439,82 @@ for (const demo of [false, true]) test("responsiveness intent respects prototype
   assert.equal(display?.payload.mediaUrl, "/media/animations/trapezius-pinch-v14.gif");
   assert.equal(display.payload.recommendedPlayMode, "loop");
   assert.equal(display.payload.medicalReviewStatus, "unreviewed_prototype");
+});
+
+async function followUp(h, text, intent, visualDisposition = "KEEP") {
+  const tx = h.send(text);
+  h.replies.push(intent ? { status: "MATCH", text, transcriptIds: [tx], intent, visualDisposition }
+    : { ...noMatch, visualDisposition });
+  await h.tick();
+}
+
+async function approvedDoor(t) {
+  const h = setup(t);
+  h.original = await h.propose();
+  await h.coordinator.approve("a", h.original);
+  h.events.length = 0;
+  h.cleared = () => h.events.some(e => e.event === "visual:clear" &&
+    e.role === "citizen" && e.payload.instructionId === h.original);
+  return h;
+}
+
+test("conversation, unmatched instruction and pending replacement preserve approved display until approval", async t => {
+  const h = await approvedDoor(t);
+  await followUp(h, "Thanks.", null);
+  await followUp(h, "Read out the number.", "OTHER");
+  assert.ok(h.events.some(e => e.event === "visual:no-match"));
+  await followUp(h, "Share your location.", "SEND_CURRENT_PHONE_LOCATION");
+  assert.equal(h.calls.at(-1).displayedText, "Open the door.");
+  const proposal = h.events.find(e => e.event === "visual:proposal").payload;
+  assert.ok(!h.cleared() && !h.events.some(e => e.event === "visual:display"));
+  await h.coordinator.approve("a", proposal.instructionId);
+  assert.equal(h.events.find(e => e.event === "visual:display").payload.instructionId, proposal.instructionId);
+  await assert.rejects(h.coordinator.cancelVisualization("a", h.original), { code: "STALE_INSTRUCTION" });
+});
+
+for (const [text, intent, disposition] of [
+  ["Close the door.", "OTHER", "CONFLICT"],
+  ["That task is finished.", null, "OBSOLETE"],
+  ["Don't open the door.", null, "KEEP"]
+]) test("retained display is retired on " + text, async t => {
+  const h = await approvedDoor(t);
+  await followUp(h, "Read out the number.", "OTHER");
+  assert.ok(!h.cleared());
+  await followUp(h, text, intent, disposition);
+  assert.ok(h.cleared());
+});
+
+test("stop displayed visual without cancelling the pending proposal", async t => {
+  const h = await approvedDoor(t);
+  await followUp(h, "Share your location.", "SEND_CURRENT_PHONE_LOCATION");
+  const next = h.events.find(e => e.event === "visual:proposal").payload;
+  await h.coordinator.cancelVisualization("a", h.original);
+  assert.ok(h.cleared());
+  await h.coordinator.approve("a", next.instructionId);
+});
+
+test("cancelling only a proposal preserves display until disconnect", async t => {
+  const h = await approvedDoor(t);
+  await followUp(h, "Share your location.", "SEND_CURRENT_PHONE_LOCATION");
+  const next = h.events.find(e => e.event === "visual:proposal").payload;
+  await h.coordinator.cancelVisualization("a", next.instructionId);
+  assert.ok(!h.cleared());
+  await h.coordinator.disconnectSession("a");
+  assert.ok(h.cleared());
+});
+
+test("failed replacement delivery retains the approved display until room ending", async t => {
+  let available = true;
+  const h = setup(t, () => available);
+  const original = await h.propose();
+  await h.coordinator.approve("a", original);
+  h.events.length = 0;
+  available = false;
+  await followUp(h, "Share your location.", "SEND_CURRENT_PHONE_LOCATION");
+  const next = h.events.find(e => e.event === "visual:proposal").payload;
+  await assert.rejects(h.coordinator.approve("a", next.instructionId), unavailable);
+  assert.ok(!h.events.some(e => e.event === "visual:clear" && e.payload.instructionId === original));
+  await h.coordinator.beginSessionEnding("a");
+  assert.ok(h.events.some(e => e.role === "citizen" && e.event === "visual:clear" &&
+    e.payload.instructionId === original));
 });

@@ -283,3 +283,16 @@ test("dispatcher actions emit only the documented event names and payloads", () 
     ]
   );
 });
+
+test("dispatcher can retire an older display independently of the pending proposal", () => {
+  const socket = new FakeSocket();
+  const cleared = [];
+  subscribeToVisualCallEvents(socket, "a", "dispatcher", {
+    onDisplayClear: id => cleared.push(["display", id]),
+    onClear: payload => cleared.push(["proposal", payload.instructionId])
+  });
+  socket.dispatch("visual:proposal", visualPayload("a", "new"));
+  socket.dispatch("visual:clear", { sessionId: "a", instructionId: "old" });
+  socket.dispatch("visual:clear", { sessionId: "a", instructionId: "new" });
+  assert.deepEqual(cleared, [["display", "old"], ["proposal", "new"]]);
+});

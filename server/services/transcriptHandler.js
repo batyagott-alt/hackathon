@@ -388,7 +388,7 @@ function applyAnalysisResult(sessionId, state, analysis) {
   const latest = state.pendingDispatcherMessages.at(-1)?.segments;
   if (validatedAnalysis.has(analysis) && latest && state.activeInstruction &&
       (analysis.status === "NO_MATCH" || analysis.status === "CANCELLED" ||
-       (analysis.status === "MATCH" && state.isDisplayed?.(state.activeInstruction.instructionId) &&
+       (analysis.status === "MATCH" && state.getDisplayed?.()?.instructionId === state.activeInstruction.instructionId &&
         getNegatedInstructionScope(joinSegments(latest), analysis.text) === "negated")) &&
       isCancellationGrounded(state, "", latest)) {
     state.pendingDispatcherMessages = [];
@@ -511,7 +511,9 @@ async function runAnalysisJob(sessionId, state, job) {
       );
       job.currentRequestController = requestController;
 
+      const displayed = state.getDisplayed?.();
       const analysisPromise = analyzeInstruction(sessionId, {
+        displayedText: displayed?.text,
         groundingSegments,
         clarification: state.clarification === true,
         signal: requestController.signal,
@@ -600,7 +602,16 @@ async function runAnalysisJob(sessionId, state, job) {
         continue;
       }
 
+      const latest = state.pendingDispatcherMessages.at(-1)?.segments;
+      const retireDisplay = displayed && latest && validatedAnalysis.has(outcome.analysis) &&
+        outcome.analysis.status !== "INCOMPLETE" &&
+        (outcome.analysis.retireDisplay ||
+         isCancellationGrounded({ activeInstruction: displayed }, "", latest));
       const result = applyAnalysisResult(sessionId, state, outcome.analysis);
+      if (retireDisplay) {
+        result.clearDisplayedId = displayed.instructionId;
+        validatedAnalysis.add(result);
+      }
       if (validatedAnalysis.has(outcome.analysis) && result.status === outcome.analysis.status) {
         validatedAnalysis.add(result);
       }
@@ -748,7 +759,7 @@ function cleanupSession(sessionId) {
   return removed;
 }
 
-async function handleTranscript(transcript, isDisplayed) {
+async function handleTranscript(transcript, getDisplayed) {
   validateTranscript(transcript);
 
   const { sessionId, speaker } = transcript;
@@ -761,7 +772,7 @@ async function handleTranscript(transcript, isDisplayed) {
     );
   }
 
-  state.isDisplayed = isDisplayed;
+  state.getDisplayed = getDisplayed;
   state.revision += 1;
   if (!transcript.isFinal) {
     return createResult(sessionId, "INCOMPLETE", "INTERIM_EVENT_IGNORED");

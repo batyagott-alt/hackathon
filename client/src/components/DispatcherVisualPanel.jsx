@@ -124,7 +124,7 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
               )}
             <button
               className="button button-quiet"
-              onClick={cancel}
+              onClick={() => cancel(content.instructionId)}
               disabled={!socket || Boolean(pendingAction)}
             >
               {pendingAction === "cancel" ? "Stopping..." : "Cancel proposal"}
@@ -137,7 +137,7 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
           <button
             className="button button-quiet"
             type="button"
-            onClick={cancel}
+            onClick={() => cancel(displayedContent.instructionId)}
             disabled={!socket || Boolean(pendingAction)}
           >
             {pendingAction === "cancel" ? "Stopping..." : "Stop visual"}
