@@ -123,8 +123,9 @@ function validateModelResponse(
   if (keys.length !== Object.keys(result ?? {}).length) {
     throw new InvalidAIResponseError("Duplicate or nested response fields.");
   }
-  if (displayedText && Object.hasOwn(result ?? {}, "visualDisposition")) {
-    if (!["KEEP", "CONFLICT", "OBSOLETE"].includes(result.visualDisposition)) {
+  if (displayedText) {
+    if (!Object.hasOwn(result ?? {}, "visualDisposition") ||
+        !["KEEP", "CONFLICT", "OBSOLETE"].includes(result.visualDisposition)) {
       throw new InvalidAIResponseError("Invalid displayed visual disposition.");
     }
     delete result.visualDisposition;

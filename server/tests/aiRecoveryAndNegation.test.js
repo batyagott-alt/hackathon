@@ -204,10 +204,11 @@ function matchReply(transcript, text) {
   );
 }
 
-function cancelReply(transcripts, text) {
+function cancelReply(transcripts, text, visualDisposition) {
   return reply(
     JSON.stringify({
       status: "CANCELLED",
+      visualDisposition,
       text,
       transcriptIds: transcripts.map((transcript) => transcript.transcriptId)
     })
@@ -424,10 +425,10 @@ for (const [language, action, prohibition, other, conversation, replacement] of 
   function setup(t) {
     withAiEnvironment(t);
     const scenario = createScenario(t, { language });
-    async function send(text, match) {
+    async function send(text, match, visualDisposition) {
       const tx = scenario.nextTranscript(text);
       scenario.ai.push(match ? matchReply(tx, match) :
-        reply(JSON.stringify({ status: "NO_MATCH", text: null, transcriptIds: [] })));
+        reply(JSON.stringify({ status: "NO_MATCH", text: null, transcriptIds: [], visualDisposition })));
       return scenario.coordinator.processTranscript(tx);
     }
     return { ...scenario, send };
@@ -516,7 +517,7 @@ for (const [language, action, prohibition, other, conversation, replacement] of 
     const first = await send(action, action);
     assert.equal((await send(other)).status, "NO_MATCH");
     await coordinator.approve(sessionId, first.instructionId);
-    assert.equal((await send(conversation)).status, "NO_MATCH");
+    assert.equal((await send(conversation, null, "KEEP")).status, "NO_MATCH");
     assert.deepEqual(eventNames(emissions, "citizen"), ["visual:display"]);
     assert.equal(emissions.at(-1).payload.instructionId, first.instructionId);
   });
@@ -642,7 +643,7 @@ test("issue 2: negation clears an approved visual on both sides", async (t) => {
   assert.equal(scenario.emissions.at(-1).role, "citizen");
 
   const negate = scenario.nextTranscript("Don't open the door.");
-  scenario.ai.push(cancelReply([negate], "Don't open the door."));
+  scenario.ai.push(cancelReply([negate], "Don't open the door.", "CONFLICT"));
   const second = await scenario.coordinator.processTranscript(negate);
 
   assert.equal(second.status, "CANCELLED");

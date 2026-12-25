@@ -388,13 +388,13 @@ for (const status of ["NO_MATCH", "MATCH", "CANCELLED"]) {
     const id = await propose("a", "Open the door now.");
     await coordinator.approve("a", id);
     send("Don't move the chair.");
-    replies.push(noMatch);
+    replies.push({ ...noMatch, visualDisposition: "KEEP" });
     await tick();
     assert.ok(!events.some(e => e.event === "visual:clear"));
     const text = "Don't open the door.";
     const tx = send(text);
-    replies.push(status === "NO_MATCH" ? noMatch : {
-      status, text: status === "MATCH" ? "open the door." : text, transcriptIds: [tx],
+    replies.push(status === "NO_MATCH" ? { ...noMatch, visualDisposition: "CONFLICT" } : {
+      status, visualDisposition: "CONFLICT", text: status === "MATCH" ? "open the door." : text, transcriptIds: [tx],
       intent: status === "MATCH" ? "OPEN_DOOR_FOR_ACCESS" : "NONE"
     });
     await tick();
@@ -410,7 +410,7 @@ for (const active of [false, true]) {
     events.length = calls.length = 0;
     const text = "Is an AED available nearby";
     const tx = send(text);
-    replies.push({ ...noMatch, status: "LOOKUP_QUESTION" });
+    replies.push({ ...noMatch, status: "LOOKUP_QUESTION", ...(active && { visualDisposition: "KEEP" }) });
     await tick(600);
     assert.ok(!events.some(e => e.event === "visual:proposal"));
     if (!active) replies.push({ status: "MATCH", text, transcriptIds: [tx], intent: "LOCATE_NEARBY_AED" });
@@ -518,3 +518,22 @@ test("failed replacement delivery retains the approved display until room ending
   assert.ok(h.events.some(e => e.role === "citizen" && e.event === "visual:clear" &&
     e.payload.instructionId === original));
 });
+
+for (const value of [undefined, null, "UNKNOWN", false]) {
+  test("displayed visual rejects visualDisposition " + String(value) + " and remains stoppable", async t => {
+    const h = await approvedDoor(t);
+    const text = "Share your location.";
+    h.replies.push({ status: "MATCH", text, transcriptIds: ["new"],
+      intent: "SEND_CURRENT_PHONE_LOCATION", visualDisposition: value });
+    const result = await h.coordinator.processTranscript({
+      sessionId: "a", transcriptId: "new", streamId: "a", speaker: "dispatcher", text,
+      language: "en", confidence: 1, isFinal: true, speechFinal: true, timestamp: Date.now()
+    });
+    assert.equal(result.status, "INCOMPLETE");
+    assert.equal(result.reason, "AI_UNAVAILABLE");
+    assert.equal(h.calls.length, 2);
+    assert.ok(!h.events.some(e => e.event.startsWith("visual:")));
+    await h.coordinator.cancelVisualization("a", h.original);
+    assert.ok(h.cleared());
+  });
+}

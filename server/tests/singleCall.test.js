@@ -37,13 +37,13 @@ test("controlled workflow uses one grounded selection per analysis and never loa
     return { ok: true, json: async () => ({ choices: [{ message: { content } }] }) };
   });
 
-  async function submit(sessionId, intent, status = "MATCH", invalid = false) {
+  async function submit(sessionId, intent, status = "MATCH", invalid = false, visualDisposition) {
     const text = status === "MATCH" ? "Open the door." : "Don't open the door.";
     const before = requests.length;
     const transcriptId = "source-" + before;
     content = JSON.stringify(status === "NO_MATCH"
       ? { status, text: null, transcriptIds: [], intent: "NONE" }
-      : { status, text, transcriptIds: [transcriptId], intent: status === "MATCH" ? intent : "NONE" });
+      : { status, text, transcriptIds: [transcriptId], visualDisposition, intent: status === "MATCH" ? intent : "NONE" });
     if (intent === "duplicate") {
       content = content.replace('"duplicate"', '"OTHER","intent":"OPEN_DOOR_FOR_ACCESS"');
     }
@@ -69,7 +69,7 @@ test("controlled workflow uses one grounded selection per analysis and never loa
   assert.equal(events[0].payload.mediaId, "open-door");
   await workflow.approve("demo", active.instructionId);
   assert.ok(events.some(e => e.role === "citizen" && e.event === "visual:display"));
-  const cancelled = await submit("demo", "OPEN_DOOR_FOR_ACCESS", "CANCELLED");
+  const cancelled = await submit("demo", "OPEN_DOOR_FOR_ACCESS", "CANCELLED", false, "CONFLICT");
   assert.equal(cancelled.instructionId, active.instructionId);
   assert.ok(events.some(e => e.role === "citizen" && e.event === "visual:clear"));
 
