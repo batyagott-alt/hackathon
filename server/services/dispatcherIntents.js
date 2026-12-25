@@ -38,7 +38,14 @@ function mediaForIntent(intent) {
     ? mediaByIntent[intent] : null;
 }
 
-const responsivenessMeaning = "CHECK_RESPONSIVENESS covers a responsiveness check involving shoulder contact. The upper shoulder may be described as the trapezius region. Classify by purpose across languages. A body part alone, a symptom, or an instruction to squeeze, pinch or apply pressure is outside this visual; never select it for those actions.";
+function responsivenessMeaning(catalog) {
+  const demo = catalog.find(item => item.id === mediaByIntent.CHECK_RESPONSIVENESS);
+  if (demo?.demoOnly === true && demo.requiresDispatcherApproval === true &&
+      demo.clinicalDeploymentAllowed === false && demo.medicalReviewStatus === "unreviewed_prototype") {
+    return `CHECK_RESPONSIVENESS: ${demo.catalogDescription} Match only an explicit dispatcher request to demonstrate this adult mannequin responsiveness assessment, including paraphrases across languages. Never infer it from anatomy, symptoms, generic shoulder contact or pressure, or a request for real patient care. All negation and other exclusions still apply.`;
+  }
+  return "CHECK_RESPONSIVENESS covers a responsiveness check involving shoulder contact. The upper shoulder may be described as the trapezius region. Classify by purpose across languages. A body part alone, a symptom, or an instruction to squeeze, pinch or apply pressure is outside this visual; never select it for those actions.";
+}
 
 const responseFormat = {
   type: "json_schema",

@@ -28,6 +28,7 @@ function setup(t, beforeDisplay, allowUnreviewedMedicalPrototypes = false) {
   t.mock.method(global, "fetch", async (_, { body }) => {
     const input = JSON.parse(JSON.parse(body).messages[1].content);
     calls.push(input);
+    calls.lastPrompt = JSON.parse(body).messages[0].content;
     const reply = await replies.shift();
     if (reply === "failed") return { ok: false, status: 503, headers: { get: () => null } };
     return { ok: true, json: async () => ({
@@ -422,13 +423,20 @@ for (const active of [false, true]) {
 }
 
 for (const demo of [false, true]) test("responsiveness intent respects prototype mode " + demo, async t => {
-  const { send, tick, events, replies } = setup(t, undefined, demo);
-  const text = "Check for a response with shoulder contact.";
+  const { send, tick, events, replies, coordinator, calls } = setup(t, undefined, demo);
+  process.env.VISUAL_PROTOTYPE_DEMO_MODE = String(demo);
+  const text = "Show the mannequin demo of the trapezius pinch responsiveness check.";
   replies.push({ status: "MATCH", text, transcriptIds: [send(text)], intent: "CHECK_RESPONSIVENESS" });
   await tick();
   const proposal = events.find(e => e.event === "visual:proposal")?.payload;
   assert.ok(!events.some(e => e.event === "visual:display"));
+  assert.equal(calls.lastPrompt.includes("trapezius pinch stimulus"), demo);
   if (!demo) return assert.equal(proposal, undefined);
   assert.equal(proposal?.mediaId, "check-response");
   assert.equal(proposal.requiresDispatcherApproval, true);
+  await coordinator.approve("a", proposal.instructionId);
+  const display = events.find(e => e.event === "visual:display" && e.role === "citizen");
+  assert.equal(display?.payload.mediaUrl, "/media/animations/trapezius-pinch-v14.gif");
+  assert.equal(display.payload.recommendedPlayMode, "loop");
+  assert.equal(display.payload.medicalReviewStatus, "unreviewed_prototype");
 });

@@ -159,14 +159,14 @@
           "responsiveness assessment"
         ]
       },
-      "file": "animations/check-response.svg",
-      "suggestedClientPath": "/media/animations/check-response.svg",
+      "file": "animations/trapezius-pinch-v14.gif",
+      "suggestedClientPath": "/media/animations/trapezius-pinch-v14.gif",
       "mediaType": "animation",
       "requiresDispatcherApproval": true,
       "medicalReviewStatus": "unreviewed_prototype",
       "animationStyle": "local_motion",
-      "recommendedPlayMode": "once",
-      "note": "Shoulder touch only; voice assessment is not represented.",
+      "recommendedPlayMode": "loop",
+      "note": "Isolated mannequin demonstration only. No patient response or voice assessment is shown. Not validated for clinical use.",
       "demoOnly": true,
       "requiresMedicalReview": true,
       "automaticClinicalSelectionAllowed": false,
@@ -179,17 +179,17 @@
       "assessmentMaxSeconds": 10,
       "category": "resuscitation",
       "sourcePack": "emergency-visuals-v4",
-      "path": "/media/animations/check-response.svg",
+      "path": "/media/animations/trapezius-pinch-v14.gif",
       "description": {
-        "en": "A gloved hand touches the upper shoulder of a supine mannequin."
+        "en": "A gloved hand demonstrates a trapezius pinch stimulus on a mannequin in the upper shoulder and neck region."
       },
       "clinicalDeploymentAllowed": false,
       "reviewRequiredBeforeClinicalUse": true,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/check-response.svg",
+      "mimeType": "image/gif",
+      "mediaPath": "/media/animations/trapezius-pinch-v14.gif",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "Shoulder contact during a responsiveness check. The animation does not show a response, speech, pinching, squeezing or applied pressure.",
+      "catalogDescription": "This looping mannequin demonstration depicts a trapezius pinch stimulus in the upper shoulder and neck region in the context of assessing responsiveness and level of consciousness. No patient response is shown.",
       "catalogTags": [
         "responsiveness-check action",
         "upper shoulder contact",
