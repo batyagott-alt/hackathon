@@ -2,7 +2,7 @@ import { useTranscript } from "../hooks/useTranscript.js";
 import TranscriptPanel from "./TranscriptPanel.jsx";
 import "./CallTranscriptPanels.css";
 
-function CallTranscriptPanels({ socket, sessionId, speaker }) {
+function CallTranscriptPanels({ socket, sessionId, speaker, ended = false }) {
   const transcript = useTranscript({ socket, sessionId, speaker });
 
   function clearError() {
@@ -20,11 +20,11 @@ function CallTranscriptPanels({ socket, sessionId, speaker }) {
         </div>
       )}
       <TranscriptPanel
+        ended={ended}
         transcripts={transcript.transcripts}
         instructions={transcript.instructions}
         speaker={speaker}
         onClear={transcript.clearTranscripts}
-        onApproveInstruction={transcript.approveInstruction}
         onCancelInstruction={transcript.cancelInstruction}
       />
     </div>

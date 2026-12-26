@@ -39,6 +39,7 @@ export function subscribeToVisualCallEvents(
     onHeld = () => {},
     onDisplay = () => {},
     onClear = () => {},
+    onDisplayClear = () => {},
     onRoomActive = () => {},
     onDisconnect = () => {}
   } = {}
@@ -82,10 +83,10 @@ export function subscribeToVisualCallEvents(
     subscribe("visual:clear", (payload) => {
       if (
         payload?.sessionId === sessionId &&
-        typeof payload.instructionId === "string" &&
-        payload.instructionId === activeInstructionId
+        typeof payload.instructionId === "string"
       ) {
-        clear(payload);
+        if (payload.instructionId === activeInstructionId) clear(payload);
+        else onDisplayClear(payload.instructionId);
       }
     });
 
@@ -93,7 +94,8 @@ export function subscribeToVisualCallEvents(
       subscribe(event, (payload) => {
         if (
           payload?.sessionId === sessionId &&
-          payload.instructionId === activeInstructionId
+          typeof payload.instructionId === "string" && payload.instructionId.trim() &&
+          (!activeInstructionId || payload.instructionId === activeInstructionId)
         ) {
           clear({ ...payload, reason: event });
         }
@@ -131,6 +133,7 @@ export function subscribeToVisualCallEvents(
     if (payload.status === "active") {
       onRoomActive();
     } else {
+      if (role === "dispatcher") onDisplayClear(null);
       clear({
         sessionId,
         instructionId: activeInstructionId,

@@ -1,7 +1,7 @@
 const validatedAnalysis = require("./validatedAnalysis");
 const { randomUUID } = require("crypto");
 
-const { addMessage, clearHistory } = require("./contextService");
+const { addMessage, clearHistory, getHistory } = require("./contextService");
 const { analyzeInstruction } = require("./aiService");
 
 const { transferSelection } = require("./mediaSelection");
@@ -13,7 +13,8 @@ const MAX_PENDING_SEGMENTS = 24;
 const MAX_PENDING_CHARACTERS = 3200;
 const PENDING_CONTEXT_TTL_MS = 15000;
 const MAX_ANALYSIS_ATTEMPTS = 4;
-const ANALYSIS_DEADLINE_MS = 10000;
+// Leave one second before pending grounding expires, including context retries.
+const ANALYSIS_DEADLINE_MS = PENDING_CONTEXT_TTL_MS - 1000;
 const sessionBuffers = new Map();
 
 // Pending grounding expires after 15 seconds and is bounded to 6 utterances,
@@ -246,10 +247,37 @@ function appendPendingDispatcherMessage(state, segments) {
 }
 
 function getPendingGroundingSegments(state) {
-  prunePendingDispatcherMessages(state);
+  // A timely reply pins only this question/answer pair for its bounded job.
+  // The next completed turn invalidates it in handleTranscript.
+  if (!state.clarification) prunePendingDispatcherMessages(state);
   return state.pendingDispatcherMessages.flatMap((message) =>
     message.segments.map((segment) => ({ ...segment }))
   );
+}
+
+function lookupQuestion(state, history, segments) {
+  const pending = state.pendingDispatcherMessages;
+  const end = history.length - (history.at(-1)?.speaker === "citizen" ? 1 : 0);
+  const turns = history.slice(end - pending.length, end);
+  if (!pending.length || turns.length !== pending.length ||
+      turns.some((turn, i) => turn.speaker !== "dispatcher" ||
+        !sameGroundingSegments(turn.segments ?? [], pending[i].segments) ||
+        isExplicitCancellation(turn.text)) ||
+      hasNegationCue(joinSegments(segments).replace(/\p{P}(?=\s|$)/gu, " "))) {
+    return null;
+  }
+  // A speaker can restart the same question after one or more false starts.
+  // Narrow the allowed IDs only when the earlier words repeat its beginning.
+  const final = pending.at(-1);
+  const beginning = normalizeInstructionText(joinSegments(final.segments));
+  const repeated = parts => {
+    const prefix = normalizeInstructionText(joinSegments(parts));
+    return prefix.length > 0 && beginning.startsWith(prefix);
+  };
+  const earlier = pending.slice(0, -1);
+  const restarted = earlier.length > 0 &&
+    (repeated(earlier.flatMap(turn => turn.segments)) || earlier.every(turn => repeated(turn.segments)));
+  return { addedAt: final.addedAt, segments: restarted ? final.segments : segments };
 }
 
 function sameGroundingSegments(first, second) {
@@ -356,7 +384,7 @@ function normalizeProhibition(text) {
 
 function isCancellationGrounded(state, cancellationText, directSegments) {
   if (isExplicitCancellation(cancellationText)) return true;
-  const activeText = normalizeNegationText(state.activeInstruction?.text || "")
+  const activeText = normalizeProhibition(state.activeInstruction?.text || "")
     .replace(/^(?:(?:please|kindly)\s+|בבקשה\s+|נא\s+)/u, "")
     .replace(/[.!?؟׃]+$/u, "");
   if (!activeText) return false;
@@ -367,7 +395,10 @@ function isCancellationGrounded(state, cancellationText, directSegments) {
     return normalizeProhibition(source).split(/(?:[.!;]+\s+|,\s*)/u).some(clause => {
       const prohibition =
         /^(?:(?:please|kindly|בבקשה|נא)\s+)?(?:don't|dont|do not|never|אל|לא)\s+(.+?)[.!]*$/u.exec(clause);
-      return prohibition?.[1].trim() === form && getNegatedInstructionScope(clause, form) === "negated";
+      if (!prohibition) return false;
+      const target = prohibition[1].trim();
+      const action = value => value.replace(/\bthe\s+/gu, "").replace(/,?\s+now$/u, "");
+      return action(target) === action(form) && getNegatedInstructionScope(clause, target) === "negated";
     });
   }
   if (isNegated(activeText)) return true;
@@ -381,6 +412,18 @@ function isCancellationGrounded(state, cancellationText, directSegments) {
 }
 
 function applyAnalysisResult(sessionId, state, analysis) {
+  // A model can select the positive suffix of a direct prohibition.
+  const latest = state.pendingDispatcherMessages.at(-1)?.segments;
+  if (validatedAnalysis.has(analysis) && latest && state.activeInstruction &&
+      (analysis.status === "NO_MATCH" || analysis.status === "CANCELLED" ||
+       (analysis.status === "MATCH" && state.getDisplayed?.()?.instructionId === state.activeInstruction.instructionId &&
+        getNegatedInstructionScope(joinSegments(latest), analysis.text) === "negated")) &&
+      isCancellationGrounded(state, "", latest)) {
+    state.pendingDispatcherMessages = [];
+    const result = cancelActiveInstruction(sessionId, state, latest.map(s => s.transcriptId));
+    validatedAnalysis.add(result);
+    return result;
+  }
   if (analysis.status === "MATCH" && typeof analysis.text === "string") {
     const groundingSegments = getPendingGroundingSegments(state);
     const scope = getNegatedInstructionScope(
@@ -419,17 +462,6 @@ function applyAnalysisResult(sessionId, state, analysis) {
   }
 
   if (analysis.status === "NO_MATCH") {
-    const latest = state.pendingDispatcherMessages.at(-1)?.segments;
-    if (validatedAnalysis.has(analysis) && latest &&
-        isCancellationGrounded(state, "", latest)) {
-      state.pendingDispatcherMessages = [];
-      const result = cancelActiveInstruction(
-        sessionId, state, latest.map(segment => segment.transcriptId)
-      );
-      // Preserve provider recovery even though the grounded status changed.
-      validatedAnalysis.add(result);
-      return result;
-    }
     const reason = hasNegationCue(
       joinSegments(getPendingGroundingSegments(state))
     )
@@ -502,8 +534,11 @@ async function runAnalysisJob(sessionId, state, job) {
       );
       job.currentRequestController = requestController;
 
+      const displayed = state.getDisplayed?.();
       const analysisPromise = analyzeInstruction(sessionId, {
+        displayedText: displayed?.text,
         groundingSegments,
+        clarification: state.clarification === true,
         signal: requestController.signal,
         timeoutMs: remainingMs
       }).then(
@@ -590,7 +625,31 @@ async function runAnalysisJob(sessionId, state, job) {
         continue;
       }
 
+      // A reply can arrive before the question is classified.
+      if (outcome.analysis.lookupQuestion && validatedAnalysis.has(outcome.analysis) &&
+          !state.clarification) {
+        const history = getHistory(sessionId);
+        const question = lookupQuestion(state, history, currentGroundingSegments);
+        if (history.at(-1)?.speaker === "dispatcher") {
+          state.question = question;
+        } else if (question && state.replyAt - question.addedAt < PENDING_CONTEXT_TTL_MS) {
+          state.pendingDispatcherMessages = [question];
+          state.clarification = true;
+          continue;
+        }
+      }
+      const latest = state.pendingDispatcherMessages.at(-1)?.segments;
+      // Looking up a link cannot retire an approved visual. A grounded
+      // revocation still applies independently of the model's disposition.
+      const retireDisplay = displayed && latest && validatedAnalysis.has(outcome.analysis) &&
+        outcome.analysis.status !== "INCOMPLETE" &&
+        ((outcome.analysis.retireDisplay && !outcome.analysis.lookupQuestion && !state.clarification) ||
+         isCancellationGrounded({ activeInstruction: displayed }, "", latest));
       const result = applyAnalysisResult(sessionId, state, outcome.analysis);
+      if (retireDisplay) {
+        result.clearDisplayedId = displayed.instructionId;
+        validatedAnalysis.add(result);
+      }
       if (validatedAnalysis.has(outcome.analysis) && result.status === outcome.analysis.status) {
         validatedAnalysis.add(result);
       }
@@ -738,7 +797,7 @@ function cleanupSession(sessionId) {
   return removed;
 }
 
-async function handleTranscript(transcript) {
+async function handleTranscript(transcript, getDisplayed) {
   validateTranscript(transcript);
 
   const { sessionId, speaker } = transcript;
@@ -751,6 +810,7 @@ async function handleTranscript(transcript) {
     );
   }
 
+  state.getDisplayed = getDisplayed;
   state.revision += 1;
   if (!transcript.isFinal) {
     return createResult(sessionId, "INCOMPLETE", "INTERIM_EVENT_IGNORED");
@@ -805,9 +865,24 @@ async function handleTranscript(transcript) {
     }))
   });
   state.contextRevision += 1;
-  state.analysisJob?.currentRequestController?.abort();
+  // Coalesce citizen turns while the request runs. The history snapshot and
+  // contextRevision checks reject its stale result and recheck the latest
+  // context before publication. Dispatcher corrections still preempt immediately.
+  if (speaker === "dispatcher") state.analysisJob?.currentRequestController?.abort();
 
+  // Only a validated question can start a lookup. Punctuation alone also
+  // occurs on rejected, ambiguous and corrected questions.
+  const question = state.question;
+  state.question = null;
+  state.replyAt = speaker === "citizen" ? Date.now() : undefined;
+  if (state.clarification) state.pendingDispatcherMessages = [];
+  state.clarification = false;
   if (speaker !== "dispatcher") {
+    if (question && state.replyAt - question.addedAt < PENDING_CONTEXT_TTL_MS) {
+      state.pendingDispatcherMessages = [question];
+      state.clarification = true;
+      return requestAnalysis(sessionId, state);
+    }
     return createResult(sessionId, "INCOMPLETE", "AWAITING_DISPATCHER");
   }
 

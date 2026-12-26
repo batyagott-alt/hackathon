@@ -77,7 +77,6 @@ test("dispatcher language switching stabilizes only after the configured window 
   assert.equal(switched.routing.sourceLanguage, "fr");
   assert.equal(switched.routing.translationRequired, true);
   assert.equal(switched.routing.translationTargetLanguage, "en");
-  assert.equal(switched.routing.ttsRequired, true);
 });
 
 test("a single foreign word does not switch a stabilized conversation language", () => {

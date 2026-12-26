@@ -1,3 +1,4 @@
+import VisualSafetyNotice from "./VisualSafetyNotice.jsx";
 import { useState } from "react";
 import "../styles/VisualGuide.css";
 
@@ -44,36 +45,9 @@ function VisualGuide({ media, altText }) {
   const linkDetails = media.linkDetails && typeof media.linkDetails === "object"
     ? media.linkDetails
     : {};
-  const medicalReviewWarning =
-    media.medicalReviewWarning ||
-    (media.medicalReviewStatus === "unreviewed_prototype"
-      ? "Unreviewed prototype medical visual. Not clinically validated; for demonstration only. Follow dispatcher instructions, not this animation alone."
-      : media.medicalReviewStatus === "reference_checked_not_clinically_approved"
-        ? "Reference checked, but not clinically approved. For demonstration only. Follow dispatcher instructions, not this animation alone."
-        : null);
-  const displayNotes = [
-    media.note,
-    media.displayNoteHe,
-    media.adultOnly === true ? "Adult-only demonstration." : null,
-    Array.isArray(media.doNotUseFor) && media.doNotUseFor.length > 0
-      ? `Do not use for: ${media.doNotUseFor.join(", ")}.`
-      : null,
-  ].filter((note) => typeof note === "string" && note.trim() !== "");
-
   return (
     <>
-      {medicalReviewWarning && (
-        <p className="visual-guide__medical-warning" role="alert">
-          {medicalReviewWarning}
-        </p>
-      )}
-      {displayNotes.length > 0 && (
-        <div className="visual-guide__notes" role="note">
-          {displayNotes.map((note) => (
-            <p key={note}>{note}</p>
-          ))}
-        </div>
-      )}
+      <VisualSafetyNotice media={media} />
       {media.mediaType === "link" ? (
         <article className="visual-guide__link-card" aria-label={linkDetails.title || "External locator"}>
           <div className="visual-guide__link-icon" aria-hidden="true">

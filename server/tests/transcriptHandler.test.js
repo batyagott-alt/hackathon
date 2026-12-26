@@ -1541,7 +1541,8 @@ test("performs one bounded recovery attempt against the latest context", async (
   assert.equal(ai.getMaxConcurrentRequests(), 1);
 });
 
-test("enforces one overall processing deadline across API attempts", async (t) => {
+for (const elapsed of [11000, 14001]) {
+test("checks the shared analysis deadline after " + elapsed + " ms", async (t) => {
   const { createSessionId } = await prepareTest(t);
   const sessionId = createSessionId();
   let now = Date.now();
@@ -1572,14 +1573,20 @@ test("enforces one overall processing deadline across API attempts", async (t) =
 
   const pendingResult = handleTranscript(event);
   await requestStarted;
-  now += 10001;
+  now += elapsed;
   resolveResponse();
 
   const result = await pendingResult;
-  assert.equal(result.status, "INCOMPLETE");
-  assert.equal(result.reason, "ANALYSIS_INCOMPLETE");
+  if (elapsed === 11000) {
+    assert.equal(result.status, "MATCH");
+    assert.equal(result.text, event.text);
+  } else {
+    assert.equal(result.status, "INCOMPLETE");
+    assert.equal(result.reason, "ANALYSIS_INCOMPLETE");
+  }
   assert.equal(ai.getRequestCount(), 1);
 });
+}
 
 test("aborts an in-flight API request when the overall deadline expires", async (t) => {
   const { createSessionId } = await prepareTest(t);
@@ -1595,7 +1602,7 @@ test("aborts an in-flight API request when the overall deadline expires", async 
   let requestCount = 0;
 
   t.mock.method(global, "setTimeout", (callback, delay, ...args) => {
-    if (delay === 10000) {
+    if (delay === 14000) {
       triggerDeadline = callback;
       return fakeDeadlineTimer;
     }
@@ -1668,6 +1675,7 @@ test("cleanup cancels a stale-context recovery request without another retry", a
   const sessionId = createSessionId();
   const firstRequestStarted = createDeferred();
   const recoveryRequestStarted = createDeferred();
+  const firstResponse = createDeferred();
   const requestSignals = [];
 
   t.mock.method(global, "fetch", (_url, options) => {
@@ -1675,6 +1683,7 @@ test("cleanup cancels a stale-context recovery request without another retry", a
     requestSignals.push(options.signal);
     if (requestIndex === 0) {
       firstRequestStarted.resolve();
+      return firstResponse.promise;
     } else {
       recoveryRequestStarted.resolve();
     }
@@ -1693,6 +1702,10 @@ test("cleanup cancels a stale-context recovery request without another retry", a
     speaker: "citizen",
     text: "I heard you.",
     transcriptId: `citizen-${sessionId}`
+  }));
+  assert.equal(requestSignals[0].aborted, false);
+  firstResponse.resolve(createAIResponse({
+    status: "NO_MATCH", text: null, transcriptIds: []
   }));
   await recoveryRequestStarted.promise;
 

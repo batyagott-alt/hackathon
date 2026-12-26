@@ -92,8 +92,10 @@ function createInstructionCoordinator({
         instructionText: "",
         lifecycleRevision: 0,
         aiErrorId: null,
+        incompleteWarning: false,
         matchRevision: 0,
         matchStatus: "idle",
+        displayed: null,
         candidate: null
       };
       sessions.set(sessionId, session);
@@ -170,6 +172,8 @@ function createInstructionCoordinator({
   }
 
   async function clearCitizenVisualization(sessionId, instructionId, reason) {
+    const session = sessions.get(sessionId);
+    if (session?.displayed?.instructionId === instructionId) session.displayed = null;
     const monitorState = cprMonitorStates.get(sessionId);
     if (monitorState && (!instructionId || monitorState.instructionId === instructionId)) {
       cprMonitorStates.delete(sessionId);
@@ -267,6 +271,14 @@ function createInstructionCoordinator({
     if (sessions.get(sessionId) !== session || session.candidate !== candidate ||
         session.matchStatus !== "displaying") return false;
     session.matchStatus = delivered ? "displayed" : "pending";
+    if (delivered) {
+      const previous = session.displayed;
+      session.displayed = candidate;
+      // Retire the previous timer and preview only after successful delivery.
+      if (previous && previous.instructionId !== candidate.instructionId) {
+        await clearCitizenVisualization(sessionId, previous.instructionId, "visual-replaced");
+      }
+    }
     return delivered;
   }
 
@@ -305,7 +317,7 @@ function createInstructionCoordinator({
     }
     let result;
     try {
-      result = await handleTranscript(transcript);
+      result = await handleTranscript(transcript, () => session.displayed);
     } catch (error) {
       if (
         (resolvingHold && resolvingHold !== session.negationHold) ||
@@ -367,6 +379,7 @@ function createInstructionCoordinator({
       result.status === "INCOMPLETE" &&
       result.reason === "ANALYSIS_INCOMPLETE"
     ) {
+      session.incompleteWarning = true;
       await notify(sessionId, "dispatcher", "transcript:error", {
         sessionId,
         code: "INSTRUCTION_ANALYSIS_INCOMPLETE",
@@ -376,6 +389,13 @@ function createInstructionCoordinator({
       return result;
     }
 
+    if (session.incompleteWarning && validatedAnalysis.has(result) &&
+        result.sessionId === sessionId && ["MATCH", "CANCELLED"].includes(result.status)) {
+      session.incompleteWarning = false;
+      void notify(sessionId, "dispatcher", "transcript:recovered", {
+        sessionId, code: "INSTRUCTION_ANALYSIS_INCOMPLETE"
+      });
+    }
     if (
       previousErrorId && session.aiErrorId === previousErrorId &&
       result.sessionId === sessionId && validatedAnalysis.has(result) &&
@@ -392,6 +412,17 @@ function createInstructionCoordinator({
           session.lifecycleRevision === lifecycleRevision &&
           !session.aiErrorId && getRoomStatus(sessionId) === "active"
       });
+    }
+
+    if (result.clearDisplayedId && result.clearDisplayedId === session.displayed?.instructionId &&
+        result.sessionId === sessionId && validatedAnalysis.has(result) &&
+        !(result.status === "CANCELLED" && result.instructionId === result.clearDisplayedId)) {
+      if (session.activeInstructionId === result.clearDisplayedId) {
+        session.candidate = null;
+        session.matchStatus = "no-match";
+      }
+      const clearing = clearCitizenVisualization(sessionId, result.clearDisplayedId, "visual-no-longer-relevant");
+      if (result.status === "NO_MATCH") await clearing;
     }
 
     // The handler converts a grounded targeted NO_MATCH into CANCELLED.
@@ -444,11 +475,13 @@ function createInstructionCoordinator({
       return result;
     }
 
+    const retryMissingVisual = session.activeInstructionId === result.instructionId &&
+      session.matchStatus === "no-match";
     if (session.activeInstructionId === result.instructionId) {
       if (session.matchStatus === "disconnected") {
         return { ...result, visualStatus: "not-restored" };
       }
-      if (session.matchStatus !== "unavailable") {
+      if (!retryMissingVisual && session.matchStatus !== "unavailable") {
         return result;
       }
     } else {
@@ -465,7 +498,8 @@ function createInstructionCoordinator({
       session.matchStatus = "matching";
       session.candidate = null;
 
-      if (previousInstructionId) {
+      if (previousInstructionId && previousInstructionId !== session.displayed?.instructionId &&
+          previousInstructionId !== result.clearDisplayedId) {
         await clearCitizenVisualization(
           sessionId,
           previousInstructionId,
@@ -486,18 +520,22 @@ function createInstructionCoordinator({
     session.matchStatus = "matching";
     const instructionId = result.instructionId;
     try {
-      await instructionResultHandler(result);
+      if (!retryMissingVisual) await instructionResultHandler(result);
     } catch (error) {
       onInstructionResultError(error, { sessionId, result });
     }
 
     let match;
+    const matchingStarted = performance.now();
     try {
       match = await matchVisualInstruction({
         sessionId,
         instructionId,
         text: result.text
       }, result);
+      if (process.env.VISUAL_TRACE === "true") console.info("visual:catalog", {
+        matched: Boolean(match), ms: Math.round(performance.now() - matchingStarted)
+      });
     } catch (error) {
       onMatchingError(error, { sessionId, instructionId });
       if (
@@ -561,6 +599,9 @@ function createInstructionCoordinator({
         !allowUnreviewedMedicalPrototypes ||
         session.mode === "automatic")
     ) {
+      if (process.env.VISUAL_TRACE === "true") console.info("visual:blocked", {
+        prototypeEnabled: allowUnreviewedMedicalPrototypes, automatic: session.mode === "automatic"
+      });
       session.matchStatus = "no-match";
       await notify(sessionId, "dispatcher", "visual:no-match", {
         sessionId,
@@ -608,9 +649,8 @@ function createInstructionCoordinator({
     }
     if (
       mode === "automatic" &&
-      MEDICAL_PROTOTYPE_REVIEW_STATUSES.has(
-        session.candidate?.medicalReviewStatus
-      )
+      [session.candidate, session.displayed].some(item =>
+        MEDICAL_PROTOTYPE_REVIEW_STATUSES.has(item?.medicalReviewStatus))
     ) {
       throw Object.assign(
         new Error("Unreviewed medical prototypes require controlled mode."),
@@ -622,6 +662,10 @@ function createInstructionCoordinator({
     }
 
     session.mode = mode;
+    if (mode === "controlled" && session.displayed &&
+        session.displayed.instructionId !== session.activeInstructionId) {
+      await clearCitizenVisualization(sessionId, session.displayed.instructionId, "approval-required");
+    }
     if (mode === "automatic" && session.matchStatus === "pending") {
       await publishCandidate(sessionId, session);
     } else if (mode === "controlled" && ["displaying", "displayed"].includes(session.matchStatus)) {
@@ -682,7 +726,7 @@ function createInstructionCoordinator({
       }
     }
     if (!await displayCandidate(sessionId, session, candidate)) {
-      if (monitorState && cprMonitorStates.get(sessionId) === monitorState &&
+      if (monitorState?.instructionId === instructionId && cprMonitorStates.get(sessionId) === monitorState &&
           session.candidate === candidate && session.matchStatus === "pending") {
         await cancelVisualization(sessionId, instructionId);
       }
@@ -703,9 +747,8 @@ function createInstructionCoordinator({
     if (
       !session ||
       session.mode !== "controlled" ||
-      session.matchStatus !== "displayed" ||
-      session.activeInstructionId !== instructionId ||
-      !isCPRPrototypeVisual(session.candidate) ||
+      session.displayed?.instructionId !== instructionId ||
+      !isCPRPrototypeVisual(session.displayed) ||
       monitorState?.instructionId !== instructionId
     ) {
       return null;
@@ -722,9 +765,8 @@ function createInstructionCoordinator({
       getRoomStatus(sessionId) !== "active" ||
       !session ||
       session.mode !== "controlled" ||
-      session.matchStatus !== "displayed" ||
-      session.activeInstructionId !== instructionId ||
-      !isCPRPrototypeVisual(session.candidate) ||
+      session.displayed?.instructionId !== instructionId ||
+      !isCPRPrototypeVisual(session.displayed) ||
       monitorState?.instructionId !== instructionId
     ) {
       throw Object.assign(
@@ -749,6 +791,11 @@ function createInstructionCoordinator({
     assertSessionId(sessionId);
     assertSessionCanBeControlled(sessionId);
     const session = getSession(sessionId);
+    if (instructionId && instructionId === session.displayed?.instructionId &&
+        instructionId !== session.activeInstructionId) {
+      await clearCitizenVisualization(sessionId, instructionId, "operator-cancelled");
+      return { sessionId, instructionId, status: "cancelled" };
+    }
     if (
       typeof instructionId !== "string" ||
       instructionId !== session.activeInstructionId
@@ -782,6 +829,9 @@ function createInstructionCoordinator({
 
     if (session) {
       session.matchRevision += 1;
+      if (session.displayed && session.displayed.instructionId !== session.activeInstructionId) {
+        await clearCitizenVisualization(sessionId, session.displayed.instructionId, reason);
+      }
       if (session.activeInstructionId) {
         await clearCitizenVisualization(
           sessionId,
@@ -820,6 +870,9 @@ function createInstructionCoordinator({
     session.candidate = null;
     session.matchStatus = instructionId ? "disconnected" : "idle";
 
+    if (session.displayed && session.displayed.instructionId !== instructionId) {
+      await clearCitizenVisualization(sessionId, session.displayed.instructionId, "participant-disconnected");
+    }
     if (instructionId) {
       await clearCitizenVisualization(
         sessionId,

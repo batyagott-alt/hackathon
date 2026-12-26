@@ -78,19 +78,21 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
         setHeldCount(0);
         updateContent(nextContent);
         setApprovedInstructionId(null);
-        setDisplayedContent(
-          confirmedModeRef.current === "automatic" &&
-            nextContent.requiresDispatcherApproval !== true
-            ? nextContent
-            : null
-        );
+        if (confirmedModeRef.current === "automatic" && nextContent.requiresDispatcherApproval !== true) {
+          setDisplayedContent(nextContent);
+        }
         setNotice("");
       },
       onDisplay: updateContent,
+      onDisplayClear: instructionId => {
+        setDisplayedContent(current => !instructionId || current?.instructionId === instructionId ? null : current);
+      },
       onClear: (payload) => {
         setHeldCount(0);
         updateContent(null);
-        setDisplayedContent(null);
+        setDisplayedContent(current =>
+          payload?.instructionId && current?.instructionId !== payload.instructionId ? current : null
+        );
         setPendingAction("");
         setNotice(
           payload?.reason === "visual:no-match"
@@ -173,8 +175,7 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
     });
   }, [role, sessionId, socket]);
 
-  const cancel = useCallback(() => {
-    const instructionId = contentRef.current?.instructionId;
+  const cancel = useCallback((instructionId = contentRef.current?.instructionId) => {
     if (role !== "dispatcher" || !socket || !instructionId) {
       return;
     }
@@ -196,16 +197,14 @@ export function useCallVisuals({ socket, sessionId, role, roomStatus }) {
           contentRef.current?.instructionId === instructionId
         ) {
           updateContent(null);
-          setDisplayedContent(null);
+          setDisplayedContent(current => current?.instructionId === instructionId ? null : current);
           setNotice("");
         }
         setError(response?.error?.message || "The visual could not be stopped.");
         return;
       }
-      if (contentRef.current?.instructionId === instructionId) {
-        updateContent(null);
-        setDisplayedContent(null);
-      }
+      if (contentRef.current?.instructionId === instructionId) updateContent(null);
+      setDisplayedContent(current => current?.instructionId === instructionId ? null : current);
     });
   }, [role, sessionId, socket, updateContent]);
 

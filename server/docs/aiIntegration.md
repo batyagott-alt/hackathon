@@ -2,12 +2,16 @@
 
 ## Responsibilities
 
-Each analysis sends the conversation and eligible English catalog descriptions
-to DeepSeek in one request. The provider returns `status`, `text`, `transcriptIds`
-and `mediaId`. Only a grounded MATCH can carry a selection. A missing, null,
-ambiguous or unknown ID produces no visual. DeepSeek must abstain when the
-action has no unique match. The server checks catalog membership and exclusions,
-but cannot independently verify semantic equivalence.
+Each analysis sends the conversation, permitted dispatcher transcript IDs and
+a closed vocabulary of actions to DeepSeek in one structured request. The
+response schema requires `status`, `text`, `transcriptIds` and `intent`.
+Only a grounded MATCH with a recognized action can bind a visual.
+`OTHER` represents an unsupported action and `NONE` accompanies other statuses.
+Legacy three-field extractions remain text-only. Invalid actions, duplicate
+fields and model-supplied media IDs are rejected. The local mapping in
+`dispatcherIntents.js` resolves each action to one approval-gated ID.
+The server rechecks eligibility and exclusions before proposing it.
+The dispatcher must still verify that the proposed visual fits the situation.
 
 The selected record stays private to the validated result. The handler transfers
 it to the corresponding instruction after grounding and negation checks.
@@ -243,13 +247,13 @@ from being used as its source. Extraction remains restricted to an ordered,
 contiguous set of original dispatcher segments; completed, cancelled, or
 replaced instructions are not restored from history.
 
-Each analysis job has one 10-second overall deadline and at most 4 AI attempts
+Each analysis job has one 14-second overall deadline and at most 4 AI attempts
 in total, including reanalysis after context changes. New context updates are
 coalesced into the active per-session job; its in-flight request is aborted
 when the conversation changes, and only the latest context may be applied.
 Request timeouts are bounded by both `ADAPTION_TIMEOUT_MS` and the job's
 remaining deadline. Session cleanup aborts active requests and makes late
-responses stale. The transcript bridge allows 11 seconds for ordinary
+responses stale. The transcript bridge allows 15 seconds for ordinary
 processing drains, providing a one-second margin over the analysis deadline
 without changing the separate audio-drain timeout.
 

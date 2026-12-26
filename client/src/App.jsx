@@ -1,3 +1,4 @@
+import PulseLine from "./components/PulseLine.jsx";
 import CitizenPage from "./pages/CitizenPage.jsx";
 import { useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
@@ -163,9 +164,9 @@ function App() {
                 />
               </svg>
             </span>
-            <span>liveaid.</span>
+            <span>liveAid.</span>
           </div>
-          <h1>Call Management</h1>
+          <h1>Dispatcher workspace</h1>
         </header>
       ) : (
         <header className="app-header">
@@ -178,20 +179,25 @@ function App() {
       )}
 
       {!connectionInfo ? (
-        <section className="panel create-panel landing-create-panel">
-          <p className="eyebrow">DISPATCHER</p>
-          <h2>Start a new call</h2>
+        <section className="landing-intro">
+          <div>
+            <p className="eyebrow">01 / NEW SESSION</p>
+            <h2>Start a new call</h2>
+            <p className="landing-description">Create a private link to connect with a caller.</p>
+          </div>
           <button
             className="primary-button landing-create-button"
             onClick={createRoom}
             disabled={status === "Creating room..."}
           >
             {status === "Creating room..." ? "Creating..." : "Create call"}
+            <span aria-hidden="true">&rarr;</span>
           </button>
           {status !== "Ready" && (
             <p className="status-line">Status: <strong>{status}</strong></p>
           )}
           {error && <p className="error-message" role="alert">{error}</p>}
+          <PulseLine />
         </section>
       ) : (
         <section className="panel room-panel">

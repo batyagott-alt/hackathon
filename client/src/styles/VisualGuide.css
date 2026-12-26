@@ -128,34 +128,28 @@ video.visual-guide__media {
   height: 17px;
 }
 
-.visual-guide__medical-warning {
-  margin: 0 0 12px;
-  padding: 12px 14px;
-  border: 1px solid #d88a36;
-  border-radius: 10px;
-  color: #683d0c;
-  background: #fff3df;
-  font-size: 14px;
-  font-weight: 650;
+.visual-safety {
+  flex: none;
+  margin: 4px 0;
+  padding: 6px 9px;
+  border-inline-start: 3px solid #b96b13;
+  border-radius: 5px;
+  background: #fff6e5;
+  color: #553508;
+  font-size: clamp(12px, 0.78rem, 14px);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
-.visual-guide__notes {
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border-left: 3px solid #6c7f87;
-  border-radius: 6px;
-  color: #38484f;
-  background: #f0f4f5;
-  font-size: 13px;
-  line-height: 1.5;
+.visual-safety strong {
+  margin-inline-end: 4px;
+  font-weight: 750;
 }
 
-.visual-guide__notes p {
-  margin: 0;
-}
-
-.visual-guide__notes p + p {
-  margin-top: 5px;
+.visual-safety[role="note"] {
+  border-color: #728692;
+  background: #f3f6f8;
+  color: #334854;
 }
 
 @media (max-width: 800px) {

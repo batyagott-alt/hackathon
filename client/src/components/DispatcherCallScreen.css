@@ -202,7 +202,7 @@
   gap: 12px;
   margin: 0;
   padding: 18px;
-  overflow: hidden;
+  overflow-y: auto;
   border: 1px solid var(--dispatcher-line);
   border-radius: 18px;
   background: #fff;
@@ -232,7 +232,7 @@
 
 .dispatcher-visual-panel__screen {
   display: flex;
-  min-height: 0;
+  min-height: min-content;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 8px;
@@ -283,6 +283,10 @@
   border-top: 1px solid var(--dispatcher-line);
 }
 
+.dispatcher-visual-panel__screen:has(+ .dispatcher-visual-panel__proposal) {
+  display: none;
+}
+
 .dispatcher-visual-panel__proposal .eyebrow {
   margin: 0 0 5px;
   font-size: 10px;
@@ -303,7 +307,8 @@
 
 .dispatcher-visual-panel__proposal .visual-guide__media,
 .dispatcher-visual-panel__proposal video.visual-guide__media {
-  max-height: 78px;
+  max-height: clamp(148px, 31dvh, 340px);
+  object-fit: contain;
 }
 
 .dispatcher-visual-panel__proposal .call-visual-panel__status {

@@ -2,13 +2,10 @@
 
 const { transcriptionService } = require("../services/transcriptionService");
 const { translationService } = require("../services/translationService");
-const { ttsService } = require("../services/ttsService");
-const { instructionTtsService } = require("../services/instructionTtsService");
+const { instructionRegistry } = require("../services/instructionRegistry");
 
 const SPEAKERS = new Set(["dispatcher", "citizen"]);
 const PCM_CHUNK_BYTES = 3200;
-const MAX_PENDING_TTS = 64;
-const PENDING_TTS_TTL_MS = 5 * 60 * 1000;
 const MAX_ROUTE_RECORDS_PER_SESSION = 200;
 const DEFAULT_RECONNECTION_GRACE_PERIOD_MS = 30_000;
 const MAX_ENDED_SESSION_TOMBSTONES = 1000;
@@ -21,9 +18,6 @@ const sessionTerminations = new Map();
 const registeredSockets = new WeakSet();
 const ioPipelines = new WeakSet();
 const routeHistoryBySession = new Map();
-const latestDispatcherTranscriptBySession = new Map();
-const pendingTts = new Map();
-const ttsSequenceBySession = new Map();
 
 function sessionRoom(sessionId) {
   return `liveaid:session:${encodeURIComponent(sessionId)}`;
@@ -54,11 +48,14 @@ function acknowledge(callback, result) {
   }
 }
 
-function emitError(socket, eventName, error, fallbackCode, fallbackMessage) {
+function emitError(socket, eventName, error, fallbackCode, fallbackMessage, source) {
   const detail = error && typeof error.message === "string" ? error.message : "";
   const unauthorized = /DEEPGRAM_API_KEY|\b401\b|\b403\b|unauthorized|forbidden|invalid.*key/i
     .test(detail);
   socket.emit(eventName, {
+    ...(error?.code === "AUDIO_BUFFER_FULL" && source ? {
+      sessionId: source.sessionId, speaker: source.speaker, streamId: source.streamId
+    } : {}),
     code: unauthorized ? "DEEPGRAM_AUTH" : (error && error.code) || fallbackCode,
     message: unauthorized
       ? "Transcription authentication failed. Check the server configuration."
@@ -108,14 +105,6 @@ function registerParticipant(io, socket, context) {
   sessionIoById.set(context.sessionId, io);
 }
 
-function getRoleSocketIds(sessionId, speaker, expectedParticipantId) {
-  const role = getSessionMembers(sessionId)?.get(speaker);
-  if (!role || role.participantId !== expectedParticipantId) {
-    return [];
-  }
-  return [...role.socketIds];
-}
-
 function setRouteRecord(sessionId, transcriptId, requestKey) {
   let records = routeHistoryBySession.get(sessionId);
   if (!records) {
@@ -138,16 +127,6 @@ function getRouteRecord(sessionId, transcriptId) {
   return routeHistoryBySession.get(sessionId)?.get(transcriptId) || null;
 }
 
-function removePendingTts(sessionId, requestKey) {
-  const key = `${sessionId}:${requestKey}`;
-  const pending = pendingTts.get(key);
-  if (pending) {
-    clearTimeout(pending.timer);
-    pendingTts.delete(key);
-  }
-  return pending || null;
-}
-
 function clearSessionState(sessionId) {
   const records = routeHistoryBySession.get(sessionId);
   if (records) {
@@ -158,17 +137,8 @@ function clearSessionState(sessionId) {
     }
   }
   routeHistoryBySession.delete(sessionId);
-  latestDispatcherTranscriptBySession.delete(sessionId);
-  ttsSequenceBySession.delete(sessionId);
-  for (const [key, pending] of pendingTts) {
-    if (pending.sessionId === sessionId) {
-      clearTimeout(pending.timer);
-      pendingTts.delete(key);
-    }
-  }
   translationService.cancelSession(sessionId);
-  ttsService.cancelSession(sessionId);
-  instructionTtsService.cleanupSession(sessionId);
+  instructionRegistry.cleanupSession(sessionId);
 }
 
 function hasConnectedParticipants(members) {
@@ -272,7 +242,7 @@ function publishInstruction(io, instruction) {
   if (instruction && isSessionEnded(instruction.sessionId)) {
     throw new Error("The transcription session has ended.");
   }
-  const registered = instructionTtsService.registerInstruction(instruction);
+  const registered = instructionRegistry.registerInstruction(instruction);
   if (registered.replacedInstructionId) {
     io.to(sessionRoom(registered.sessionId)).emit("instruction:cancelled", {
       sessionId: registered.sessionId,
@@ -295,7 +265,7 @@ function cancelInstruction(io, payload) {
   if (isSessionEnded(payload.sessionId)) {
     return { sessionId: payload.sessionId, instructionId: payload.instructionId, alreadyCancelled: true };
   }
-  const result = instructionTtsService.cancelInstruction(
+  const result = instructionRegistry.cancelInstruction(
     payload.sessionId,
     payload.instructionId
   );
@@ -307,24 +277,6 @@ function cancelInstruction(io, payload) {
     });
   }
   return result;
-}
-
-function rememberPendingTts(request) {
-  const key = `${request.sessionId}:${request.translationRequestKey}`;
-  removePendingTts(request.sessionId, request.translationRequestKey);
-  if (pendingTts.size >= MAX_PENDING_TTS) {
-    const oldestKey = pendingTts.keys().next().value;
-    const oldest = pendingTts.get(oldestKey);
-    if (oldest) {
-      clearTimeout(oldest.timer);
-      pendingTts.delete(oldestKey);
-    }
-  }
-  const timer = setTimeout(() => pendingTts.delete(key), PENDING_TTS_TTL_MS);
-  if (typeof timer.unref === "function") {
-    timer.unref();
-  }
-  pendingTts.set(key, { ...request, timer });
 }
 
 function publishTranslationFailure(io, sessionId, request, error) {
@@ -349,11 +301,6 @@ function processTranslation(io, transcript) {
   ) {
     return;
   }
-  instructionTtsService.recordTranscript(transcript);
-  if (transcript.speaker === "dispatcher") {
-    latestDispatcherTranscriptBySession.set(transcript.sessionId, transcript.transcriptId);
-  }
-
   const routing = transcript.routing;
   const historyRequestKey = getRouteRecord(transcript.sessionId, transcript.transcriptId);
   if (
@@ -364,7 +311,6 @@ function processTranslation(io, transcript) {
   ) {
     if (historyRequestKey) {
       translationService.cancelRequest(transcript.sessionId, historyRequestKey);
-      removePendingTts(transcript.sessionId, historyRequestKey);
     }
     routeHistoryBySession.get(transcript.sessionId)?.delete(transcript.transcriptId);
     return;
@@ -408,15 +354,6 @@ function processTranslation(io, transcript) {
     ) {
       return;
     }
-    instructionTtsService.recordTranslation(result);
-
-    const targetParticipant = getSessionMembers(transcript.sessionId)?.get(targetSpeaker);
-    const targetParticipantId = targetParticipant ? targetParticipant.participantId : null;
-    const canConfirmTts = transcript.speaker === "dispatcher"
-      && routing.ttsRequired === true
-      && routing.ttsStatus === "required"
-      && Boolean(targetParticipantId);
-
     const update = {
       ...result,
       speaker: transcript.speaker,
@@ -427,22 +364,9 @@ function processTranslation(io, transcript) {
       translatedText: result.translatedText,
       speechFinal: transcript.speechFinal === true,
       semanticSentenceComplete: null,
-      requiresTtsConfirmation: canConfirmTts,
       status: "translated"
     };
     io.to(sessionRoom(transcript.sessionId)).emit("translation:update", update);
-
-    if (canConfirmTts) {
-      rememberPendingTts({
-        sessionId: transcript.sessionId,
-        transcriptId: transcript.transcriptId,
-        translationRequestKey: requestKey,
-        targetParticipantId,
-        translatedText: result.translatedText,
-        targetLanguage: routing.translationTargetLanguage,
-        targetCertain: true
-      });
-    }
   }).catch((error) => {
     if (error && (error.code === "ABORT_ERR" || error.name === "AbortError")) {
       return;
@@ -547,7 +471,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
       }
       if (event.sessionId === context.sessionId) {
         emitError(socket, "transcript:error", event.error, "TRANSCRIPTION_FAILED",
-          "Transcription stream failed.");
+          "Transcription stream failed.", event);
       }
     }),
     transcriptionService.on("stream:closed", (event) => {
@@ -568,7 +492,7 @@ function registerTranscriptSocket(io, socket, options = {}) {
   ];
 
   function failActiveStream(error, message) {
-    emitError(socket, "transcript:error", error, "INVALID_AUDIO", message);
+    emitError(socket, "transcript:error", error, "INVALID_AUDIO", message, { ...context, streamId: stream?.streamId });
     if (stream && !stream.closing) {
       notifyDispatcher("unavailable");
       stream.closing = true;
@@ -815,111 +739,6 @@ function registerTranscriptSocket(io, socket, options = {}) {
     }
   });
 
-  socket.on("tts:confirm", async (payload, callback) => {
-    if (
-      context.speaker !== "dispatcher"
-      || !payload
-      || payload.sessionId !== context.sessionId
-      || typeof payload.translationRequestKey !== "string"
-    ) {
-      acknowledge(callback, { ok: false, message: "Only the dispatcher can confirm this session's speech." });
-      return;
-    }
-    const pendingKey = `${context.sessionId}:${payload.translationRequestKey}`;
-    const request = pendingTts.get(pendingKey);
-    if (!request) {
-      acknowledge(callback, { ok: false, code: "TTS_NOT_PENDING", message: "No confirmed translation is waiting for speech." });
-      return;
-    }
-    if (latestDispatcherTranscriptBySession.get(context.sessionId) !== request.transcriptId) {
-      removePendingTts(context.sessionId, request.translationRequestKey);
-      acknowledge(callback, { ok: false, code: "TTS_OBSOLETE", message: "A newer dispatcher utterance superseded this instruction." });
-      return;
-    }
-    if (payload.confirmed !== true) {
-      removePendingTts(context.sessionId, request.translationRequestKey);
-      acknowledge(callback, { ok: true, declined: true });
-      return;
-    }
-    if (payload.semanticSentenceComplete !== true) {
-      acknowledge(callback, {
-        ok: false,
-        code: "TTS_INCOMPLETE_INSTRUCTION",
-        message: "Confirm that the translated text is a complete instruction before playing it."
-      });
-      return;
-    }
-
-    const targetSocketIds = getRoleSocketIds(
-      context.sessionId,
-      "citizen",
-      request.targetParticipantId
-    );
-    if (targetSocketIds.length === 0) {
-      acknowledge(callback, {
-        ok: false,
-        code: "TTS_TARGET_OFFLINE",
-        message: "The intended citizen is not connected."
-      });
-      return;
-    }
-
-    removePendingTts(context.sessionId, request.translationRequestKey);
-    const sequence = (ttsSequenceBySession.get(context.sessionId) || 0) + 1;
-    ttsSequenceBySession.set(context.sessionId, sequence);
-    try {
-      const audioResult = await ttsService.synthesize({
-        sessionId: context.sessionId,
-        requestKey: request.translationRequestKey,
-        sequence,
-        translatedText: request.translatedText,
-        targetLanguage: request.targetLanguage,
-        isFinal: true,
-        confirmed: true,
-        semanticSentenceComplete: true,
-        targetCertain: request.targetCertain
-      });
-      if (isSessionEnded(context.sessionId)) {
-        acknowledge(callback, { ok: false, code: "SESSION_ENDED" });
-        return;
-      }
-      if (audioResult.status === "duplicate") {
-        acknowledge(callback, { ok: true, duplicate: true });
-        return;
-      }
-      for (const socketId of targetSocketIds) {
-        io.to(socketId).emit("tts:audio", {
-          sessionId: context.sessionId,
-          requestKey: request.translationRequestKey,
-          transcriptId: request.transcriptId,
-          sequence,
-          targetLanguage: request.targetLanguage,
-          contentType: audioResult.contentType,
-          audio: audioResult.audio
-        });
-      }
-      acknowledge(callback, { ok: true, sequence });
-    } catch (error) {
-      emitError(socket, "tts:error", error, "TTS_FAILED",
-        "Speech could not be generated; the translated text remains available.");
-      acknowledge(callback, { ok: false, code: error.code || "TTS_FAILED", message: error.message });
-    }
-  });
-
-  socket.on("tts:cancel", (payload, callback) => {
-    if (!payload || payload.sessionId !== context.sessionId) {
-      acknowledge(callback, { ok: false, message: "The session did not match." });
-      return;
-    }
-    const cancelled = ttsService.cancelSession(context.sessionId);
-    io.to(sessionRoom(context.sessionId)).emit("tts:cancel", {
-      sessionId: context.sessionId,
-      requestKey: typeof payload.requestKey === "string" ? payload.requestKey : null,
-      cancelled
-    });
-    acknowledge(callback, { ok: true, cancelled });
-  });
-
   socket.on("instruction:cancelled", (payload, callback) => {
     if (
       context.speaker !== "dispatcher"
@@ -941,140 +760,6 @@ function registerTranscriptSocket(io, socket, options = {}) {
       acknowledge(callback, {
         ok: false,
         code: error.code || "INSTRUCTION_CANCEL_FAILED",
-        message: error.message
-      });
-    }
-  });
-
-  socket.on("instruction:approve", async (payload, callback) => {
-    if (
-      context.speaker !== "dispatcher"
-      || !payload
-      || payload.sessionId !== context.sessionId
-      || typeof payload.instructionId !== "string"
-    ) {
-      acknowledge(callback, {
-        ok: false,
-        code: "INSTRUCTION_APPROVAL_UNAUTHORIZED",
-        message: "Only the dispatcher can approve an instruction in this session."
-      });
-      return;
-    }
-
-    const instruction = instructionTtsService.getInstruction(
-      context.sessionId,
-      payload.instructionId
-    );
-    if (!instruction || !instructionTtsService.isActive(context.sessionId, payload.instructionId)) {
-      acknowledge(callback, {
-        ok: false,
-        code: "INSTRUCTION_NOT_ACTIVE",
-        message: "This instruction is no longer active."
-      });
-      return;
-    }
-
-    const sessionState = transcriptionService.getSessionState(context.sessionId);
-    const citizenLanguageState = sessionState.speakers.citizen;
-    if (
-      !citizenLanguageState.communicationLanguage
-      || !["stabilized", "manual_override"].includes(
-        citizenLanguageState.communicationLanguageBasis
-      )
-    ) {
-      acknowledge(callback, {
-        ok: false,
-        code: "INSTRUCTION_TARGET_UNCERTAIN",
-        message: "The citizen language must be stabilized or manually confirmed first."
-      });
-      return;
-    }
-
-    const citizen = getSessionMembers(context.sessionId)?.get("citizen");
-    const targetParticipantId = citizen && citizen.participantId;
-    if (
-      !targetParticipantId
-      || getRoleSocketIds(context.sessionId, "citizen", targetParticipantId).length === 0
-    ) {
-      acknowledge(callback, {
-        ok: false,
-        code: "INSTRUCTION_TARGET_OFFLINE",
-        message: "The intended citizen is not connected."
-      });
-      return;
-    }
-
-    try {
-      const generated = await instructionTtsService.generateSpeech(
-        context.sessionId,
-        payload.instructionId,
-        citizenLanguageState.communicationLanguage
-      );
-      if (generated.status === "translation_pending") {
-        acknowledge(callback, {
-          ok: false,
-          code: "INSTRUCTION_TRANSLATION_PENDING",
-          message: "A verified translation for this instruction is not available yet."
-        });
-        return;
-      }
-      if (generated.status !== "ready") {
-        acknowledge(callback, {
-          ok: false,
-          code: "INSTRUCTION_NOT_ACTIVE",
-          message: "This instruction was cancelled before its audio was ready."
-        });
-        return;
-      }
-
-      if (!instructionTtsService.isActive(context.sessionId, payload.instructionId)) {
-        acknowledge(callback, {
-          ok: false,
-          code: "INSTRUCTION_NOT_ACTIVE",
-          message: "This instruction was cancelled before playback."
-        });
-        return;
-      }
-      const currentSocketIds = getRoleSocketIds(
-        context.sessionId,
-        "citizen",
-        targetParticipantId
-      );
-      if (currentSocketIds.length === 0) {
-        acknowledge(callback, {
-          ok: false,
-          code: "INSTRUCTION_TARGET_OFFLINE",
-          message: "The intended citizen disconnected before playback."
-        });
-        return;
-      }
-
-      const audio = instructionTtsService.takeAudioForPlayback(
-        context.sessionId,
-        payload.instructionId
-      );
-      if (!audio || !instructionTtsService.isActive(context.sessionId, payload.instructionId)) {
-        acknowledge(callback, {
-          ok: false,
-          code: "INSTRUCTION_NOT_ACTIVE",
-          message: "This instruction is no longer available for playback."
-        });
-        return;
-      }
-
-      for (const socketId of currentSocketIds) {
-        io.to(socketId).emit("instruction:audio", {
-          ...audio,
-          targetLanguage: citizenLanguageState.communicationLanguage
-        });
-      }
-      acknowledge(callback, { ok: true, status: "playing", instructionId: payload.instructionId });
-    } catch (error) {
-      emitError(socket, "tts:error", error, "INSTRUCTION_TTS_FAILED",
-        "Instructional speech could not be generated.");
-      acknowledge(callback, {
-        ok: false,
-        code: error.code || "INSTRUCTION_TTS_FAILED",
         message: error.message
       });
     }

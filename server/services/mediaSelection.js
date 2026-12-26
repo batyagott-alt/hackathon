@@ -1,12 +1,19 @@
 const fs = require("node:fs");
 const { isDeepStrictEqual } = require("node:util");
 const {
-  CATALOG_PATH, getCatalogFeatures, isValidCatalogItem, isCatalogMediaAvailable,
+  CATALOG_PATH, isValidCatalogItem, isCatalogMediaAvailable,
   isPrototypeDemoEnabled, hasNegation, isExcludedByDoNotMatch, createVisualMatchPayload
 } = require("./visualMatchingService");
 
+const { mediaForIntent } = require("./dispatcherIntents");
+
 // Bind a choice to the exact validated result without exposing it on socket events.
 const selections = new WeakMap();
+
+function traceSelection(reason) {
+  if (process.env.VISUAL_TRACE === "true") console.info("visual:selection", reason);
+  return null;
+}
 
 function eligibleCatalog() {
   try {
@@ -22,35 +29,42 @@ function eligibleCatalog() {
     );
   } catch {
     // Catalog failure must not prevent instruction detection or cancellation.
+    traceSelection("catalog-read-failed");
     return [];
   }
 }
 
-function describeMedia(item) {
-  const { id, doNotMatch, doNotUseFor, adultOnly } = item;
-  return { id, ...getCatalogFeatures(item), doNotMatch, doNotUseFor, adultOnly };
-}
-
-function recordSelection(analysis, mediaId, catalog) {
-  const item = catalog.find(entry => entry.id === mediaId);
-  if (item && analysis.status === "MATCH") selections.set(analysis, item);
+function recordSelection(analysis, intent, catalog) {
+  const id = mediaForIntent(intent);
+  if (!id || analysis.status !== "MATCH") return;
+  const item = catalog.find(entry => entry.id === id && entry.requiresDispatcherApproval === true);
+  traceSelection(item ? "intent-eligible" : "intent-ineligible");
+  if (item) selections.set(analysis, item);
 }
 
 function transferSelection(analysis, result) {
   const item = selections.get(analysis);
-  if (item && result.status === "MATCH" && result.text === analysis.text) {
-    selections.set(result, item);
-  }
+  if (!item || result.status !== "MATCH") return;
+  // The handler reuses an active ID for the same wording with different punctuation.
+  const wording = text => text.normalize("NFKC").trim().replace(/\s+/gu, " ")
+    .replace(/[.!]+$/u, "").toLowerCase();
+  if (wording(analysis.text) === wording(result.text)) selections.set(result, item);
+  else traceSelection("transfer-mismatch");
 }
 
 function resolveSelection({ sessionId, instructionId, text }, result) {
   const selected = selections.get(result);
-  if (!selected || sessionId !== result.sessionId || instructionId !== result.instructionId ||
-      text !== result.text || text.length > 500 || hasNegation(text)) return null;
+  if (!selected) return traceSelection("no-bound-selection");
+  if (sessionId !== result.sessionId || instructionId !== result.instructionId ||
+      text !== result.text) return traceSelection("instruction-mismatch");
+  if (text.length > 500) return traceSelection("text-too-long");
+  if (hasNegation(text)) return traceSelection("negation");
 
   const current = eligibleCatalog().find(item => item.id === selected.id);
-  if (!isDeepStrictEqual(current, selected) || isExcludedByDoNotMatch(current, text)) return null;
+  if (!current) return traceSelection("no-longer-eligible");
+  if (!isDeepStrictEqual(current, selected)) return traceSelection("catalog-changed");
+  if (isExcludedByDoNotMatch(current, text)) return traceSelection("catalog-exclusion");
   return createVisualMatchPayload(current, sessionId, instructionId);
 }
 
-module.exports = { eligibleCatalog, describeMedia, recordSelection, transferSelection, resolveSelection };
+module.exports = { eligibleCatalog, recordSelection, transferSelection, resolveSelection };

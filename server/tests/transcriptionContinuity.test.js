@@ -170,6 +170,51 @@ test("idle time and draining do not confirm speech, and ending cancels pending t
   assert.deepEqual(seen, [["b", true]]);
 });
 
+test("captions stay immediate while a slow continuation is buffered exactly once", async t => {
+  const { provider, service, seen } = await providerBridge(t);
+  const captions = [];
+  service.on("transcript", update => captions.push(update.text));
+  const first = { ...segment, text: "Send me", start: 0, duration: 1, speechFinal: true };
+  const interim = { ...first, text: "your", isFinal: false, speechFinal: false, start: 1 };
+  const last = { ...first, text: "your location.", start: 1, duration: 2 };
+  provider.onTranscript(first);
+  assert.deepEqual(captions, ["Send me"]);
+  t.mock.timers.tick(410);
+  provider.onTranscript(interim);
+  assert.deepEqual(captions, ["Send me", "your"]);
+  t.mock.timers.tick(900);
+  await drain();
+  assert.deepEqual(seen, []);
+  provider.onTranscript(last);
+  provider.onTranscript(last);
+  assert.deepEqual(captions, ["Send me", "your", "your location."]);
+  assert.deepEqual(service.getTranscriptHistory("a").map(x => x.text), ["Send me", "your location."]);
+  t.mock.timers.tick(299);
+  await drain();
+  assert.deepEqual(seen, []);
+  t.mock.timers.tick(1);
+  await drain();
+  assert.deepEqual(seen, [["Send me", false], ["your location.", true]]);
+});
+
+test("only an empty endpoint covering all withdrawn interim audio releases the prior final", async t => {
+  const { provider, service, seen } = await providerBridge(t);
+  const first = { ...segment, text: "Open the door.", start: 0, duration: 1, speechFinal: true };
+  provider.onTranscript(first);
+  for (const duration of [0.2, 0.7]) {
+    provider.onTranscript({ ...first, text: "uh", start: 1, duration, isFinal: false, speechFinal: false });
+  }
+  provider.onSpeechEnded({ text: "", start: 1, duration: 0.3, speechFinal: true });
+  t.mock.timers.tick(800);
+  await drain();
+  assert.deepEqual(seen, []);
+  provider.onSpeechEnded({ text: "", start: 1, duration: 0.8, speechFinal: true });
+  t.mock.timers.tick(300);
+  await drain();
+  assert.deepEqual(seen, [["Open the door.", true]]);
+  assert.deepEqual(service.getTranscriptHistory("a").map(x => x.text), ["Open the door."]);
+});
+
 async function providerBridge(t, io = {}) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   let provider;
@@ -281,7 +326,7 @@ test("3200 characters including separators fit, one more holds the entire negate
     provider.onTranscript({ ...segment, start, duration: 0.5, text, speechFinal });
   send(0, "Do not", false);
   send(1, "x".repeat(3193), true);
-  t.mock.timers.tick(300);
+  t.mock.timers.tick(600);
   await drain();
   assert.equal(seen.length, 2);
   assert.equal(messages.length, 0);

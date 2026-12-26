@@ -181,7 +181,16 @@ export function updateTranscriptHistory(history, result, defaults = {}) {
   return next
 }
 
+export function recoverAudioBuffer(warning, transcript) {
+  if (!warning || warning.sessionId !== transcript.sessionId ||
+    warning.speaker !== transcript.speaker || !transcript.streamId ||
+    warning.streamId === transcript.streamId || !transcript.text?.trim()) return warning
+  return null
+}
+
 export function applyAiRecovery(state, event, sessionId, speaker) {
+  if (speaker === 'dispatcher' && event?.sessionId === sessionId &&
+    event.code === 'INSTRUCTION_ANALYSIS_INCOMPLETE') return { ...state, analysisWarning: '' }
   if (speaker !== 'dispatcher' || event?.sessionId !== sessionId ||
     event?.code !== 'AI_UNAVAILABLE' || !event.errorId ||
     state.aiError?.errorId !== event.errorId) return state

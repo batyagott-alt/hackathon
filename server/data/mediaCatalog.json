@@ -155,18 +155,18 @@
       "tags": {
         "en": [
           "responsiveness-check action",
-          "tap shoulders while speaking",
-          "rescuer beside person on ground"
+          "upper shoulder contact",
+          "responsiveness assessment"
         ]
       },
-      "file": "animations/check-response.svg",
-      "suggestedClientPath": "/media/animations/check-response.svg",
+      "file": "animations/trapezius-pinch-v14.gif",
+      "suggestedClientPath": "/media/animations/trapezius-pinch-v14.gif",
       "mediaType": "animation",
       "requiresDispatcherApproval": true,
       "medicalReviewStatus": "unreviewed_prototype",
       "animationStyle": "local_motion",
-      "recommendedPlayMode": "once",
-      "note": "Shoulder touch only; voice assessment is not represented.",
+      "recommendedPlayMode": "loop",
+      "note": "Isolated mannequin demonstration only. No patient response or voice assessment is shown. Not validated for clinical use.",
       "demoOnly": true,
       "requiresMedicalReview": true,
       "automaticClinicalSelectionAllowed": false,
@@ -179,26 +179,26 @@
       "assessmentMaxSeconds": 10,
       "category": "resuscitation",
       "sourcePack": "emergency-visuals-v4",
-      "path": "/media/animations/check-response.svg",
+      "path": "/media/animations/trapezius-pinch-v14.gif",
       "description": {
-        "en": "A rescuer kneels next to a person lying on the ground, puts both hands on the person's shoulders and taps or gently shakes them while speaking."
+        "en": "A gloved hand demonstrates a trapezius pinch stimulus on a mannequin in the upper shoulder and neck region."
       },
       "clinicalDeploymentAllowed": false,
       "reviewRequiredBeforeClinicalUse": true,
-      "mimeType": "image/svg+xml",
-      "mediaPath": "/media/animations/check-response.svg",
+      "mimeType": "image/gif",
+      "mediaPath": "/media/animations/trapezius-pinch-v14.gif",
       "isDemo": false,
       "approved": false,
-      "catalogDescription": "A kneeling rescuer places both hands on the shoulders of a person lying on the ground, taps or gently shakes them, and speaks. The visual depicts the responsiveness-check action, not the person's response.",
+      "catalogDescription": "This looping mannequin demonstration depicts a trapezius pinch stimulus in the upper shoulder and neck region in the context of assessing responsiveness and level of consciousness. No patient response is shown.",
       "catalogTags": [
         "responsiveness-check action",
-        "tap shoulders while speaking",
-        "rescuer beside person on ground"
+        "upper shoulder contact",
+        "responsiveness assessment"
       ],
       "semanticFeatures": {
-        "action": "Tap or gently shake the shoulders and speak to the person to check whether there is a response.",
-        "entities": "A person lying on the ground, a kneeling rescuer, both shoulders.",
-        "direction": "The rescuer's hands move down onto the shoulders and shake them slightly."
+        "action": "Checking responsiveness through shoulder contact, including references to the upper shoulder or trapezius region.",
+        "entities": "A mannequin and one gloved hand at the shoulder.",
+        "direction": "Localized motion near the shoulder."
       },
       "animationLabel": "Localized motion only"
     },

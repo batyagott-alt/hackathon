@@ -42,9 +42,9 @@
       "בדיקת הכרה",
       "תגובה"
     ],
-    "file": "animations/check-response.svg",
-    "suggestedClientPath": "/media/animations/check-response.svg",
-    "mediaType": "image/svg+xml",
+    "file": "animations/trapezius-pinch-v14.gif",
+    "suggestedClientPath": "/media/animations/trapezius-pinch-v14.gif",
+    "mediaType": "image/gif",
     "requiresDispatcherApproval": true,
     "medicalReviewStatus": "unreviewed_prototype",
     "animationStyle": "local"

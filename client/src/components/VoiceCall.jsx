@@ -1,3 +1,4 @@
+import HangUpIcon from "./HangUpIcon.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parseIceServers } from "../services/iceServers.js";
 import { VoiceCallSession } from "../services/voiceCallSession.js";
@@ -257,9 +258,7 @@ function VoiceCall({
           disabled={!socket || isEnding}
           aria-label="End call"
         >
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M4.6 14.5c4.4-3.1 10.4-3.1 14.8 0l1.2.9a1.6 1.6 0 0 1 .5 2l-1 2a1.6 1.6 0 0 1-1.8.8l-3.4-.8a1.6 1.6 0 0 1-1.2-1.5v-1a10 10 0 0 0-3.4 0v1a1.6 1.6 0 0 1-1.2 1.5l-3.4.8a1.6 1.6 0 0 1-1.8-.8l-1-2a1.6 1.6 0 0 1 .5-2l1.2-.9Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-          </svg>
+          <HangUpIcon />
           <span>{isEnding ? "Ending…" : "End call"}</span>
         </button>
         {(error || iceConfig.error || !webRtcSupported) && (

@@ -272,7 +272,9 @@ function handleDeepgramMessage(connection, rawMessage) {
       stats.hadText = true;
       if (result.isFinal) {
         stats.finals++;
-        if (!stats.hadFinal) trace(connection, "first-final");
+        if (!stats.hadFinal) trace(connection, "first-final", {
+          firstAudioToFinalMs: stats.firstAudioAt ? Date.now() - stats.firstAudioAt : null
+        });
         stats.hadFinal = true;
       }
     }
@@ -338,6 +340,12 @@ function createTranscriptionConnection(
     smart_format: "true",
     endpointing: ENDPOINTING_MS
   });
+
+  if (speaker === "dispatcher") {
+    for (const term of ["CPR", "AED", "defibrillator", "chest compressions", "Trapezius"]) {
+      query.append("keyterm", term);
+    }
+  }
 
   // Preserve the existing options interface.
   if (options.languageHints !== undefined) {
@@ -515,7 +523,10 @@ function sendAudioChunk(sessionId, speaker, chunk) {
   const audioChunk = Buffer.from(chunk);
   const stats = connection.stats;
   if (stats) {
-    if (!stats.received) trace(connection, "first-audio");
+    if (!stats.received) {
+      stats.firstAudioAt = Date.now();
+      trace(connection, "first-audio");
+    }
     stats.received = true;
     stats.frames++;
     for (let i = 0; i + 1 < audioChunk.length; i += 2) {
@@ -543,6 +554,7 @@ function sendAudioChunk(sessionId, speaker, chunk) {
     const error = new Error(
       `The connecting audio buffer is full (maximum ${MAX_BUFFERED_AUDIO_BYTES} bytes).`
     );
+    error.code = "AUDIO_BUFFER_FULL";
 
     notifyError(connection, error);
     throw error;

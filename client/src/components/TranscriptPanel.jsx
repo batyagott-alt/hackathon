@@ -13,7 +13,7 @@ function TranscriptCard({
   item,
   instructions,
   speaker,
-  onApproveInstruction,
+  ended = false,
   onCancelInstruction
 }) {
   return (
@@ -22,7 +22,7 @@ function TranscriptCard({
         <span>{item.speaker === 'dispatcher' ? 'Dispatcher' : 'Citizen'}</span>
         <span>English</span>
         {typeof item.confidence === 'number' && (
-          <span>{Math.round(item.confidence * 100)}% recognition confidence</span>
+          <span>{Math.round(item.confidence * 100)}% {ended ? 'confidence' : 'recognition confidence'}</span>
         )}
         <time>{formatTime(item.timestamp)}</time>
       </div>
@@ -35,15 +35,9 @@ function TranscriptCard({
               : instruction.status === 'cancelled' ? 'Cancelled' : 'Active'}
           </span>
           <p dir="auto">{instruction.text}</p>
-          {speaker === 'dispatcher' && instruction.status === 'active' && (
+          {speaker === 'dispatcher' && instruction.status === 'active' &&
+            instruction.transcriptIds.at(-1) === item.transcriptId && (
             <div className="instruction-actions">
-              <button
-                className="button button-secondary"
-                type="button"
-                onClick={() => onApproveInstruction(instruction.instructionId)}
-              >
-                Approve instruction audio
-              </button>
               <button
                 className="button button-quiet"
                 type="button"
@@ -65,8 +59,8 @@ function TranscriptPanel({
   transcripts,
   instructions,
   speaker,
+  ended = false,
   onClear,
-  onApproveInstruction,
   onCancelInstruction
 }) {
   const [copyError, setCopyError] = useState('')
@@ -110,8 +104,8 @@ function TranscriptPanel({
     <section className="panel transcript-panel" aria-labelledby="transcript-heading">
       <div className="panel-heading transcript-heading">
         <div>
-          <p className="eyebrow">Live conversation</p>
-          <h2 id="transcript-heading">Original transcript</h2>
+          {!ended && <p className="eyebrow">Live conversation</p>}
+          <h2 id="transcript-heading">{ended ? 'Conversation' : 'Transcript'}</h2>
         </div>
         <div className="transcript-actions">
           <button className="button button-quiet" type="button" onClick={copyTranscript} disabled={!finalText}>
@@ -126,17 +120,21 @@ function TranscriptPanel({
       <div className="transcript-list" ref={transcriptListRef} aria-live="polite">
         {transcripts.length === 0 ? (
           <div className="transcript-empty">
-            <span className="empty-wave" aria-hidden="true">〰</span>
-            <p>Your live transcript will appear here.</p>
-            <small>LiveAid transcription is fixed to English.</small>
+            {ended ? <p>No transcript available.</p> : (
+              <>
+                <span className="empty-wave" aria-hidden="true">〰</span>
+                <p>Your live transcript will appear here.</p>
+                <small>LiveAid transcription is fixed to English.</small>
+              </>
+            )}
           </div>
         ) : transcripts.map((item) => (
           <MemoizedTranscriptCard
             key={getTranscriptKey(item)}
             item={item}
+            ended={ended}
             instructions={instructionsByTranscript.get(item.transcriptId) || []}
             speaker={speaker}
-            onApproveInstruction={onApproveInstruction}
             onCancelInstruction={onCancelInstruction}
           />
         ))}

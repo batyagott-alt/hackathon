@@ -1374,9 +1374,7 @@
       }
       if (routing.status === "translation_required") {
         const target = routing.translationTargetLanguage || routing.targetLanguage || "unknown";
-        return routing.ttsStatus === "waiting_for_stable_target"
-          ? `Translate to ${target} · TTS pending`
-          : `Translate to ${target}${routing.ttsRequired ? " · TTS" : ""}`;
+        return "Translate to " + target;
       }
       if (routing.status === "original_supported") {
         return "Original · no translation";

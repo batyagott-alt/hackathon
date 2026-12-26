@@ -74,18 +74,18 @@
   font-weight: 550;
 }
 
-.citizen-call__connection-dot,
-.citizen-call__timer-dot {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: #b7b7bd;
+.citizen-call__connection.is-live {
+  color: var(--accent);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  gap: 5px;
 }
 
-.citizen-call__connection.is-live .citizen-call__connection-dot {
-  background: #36a779;
-  box-shadow: 0 0 0 3px rgba(54, 167, 121, 0.12);
+.live-bars {
+  width: 10px;
+  height: 13px;
+  margin-right: 2px;
+  background: repeating-linear-gradient(90deg, currentColor 0 2px, transparent 2px 4px);
 }
 
 .citizen-call__content {
@@ -99,47 +99,45 @@
   padding-block: 16px 18px;
 }
 
-.citizen-call__timer {
-  display: inline-flex;
-  min-height: 18px;
-  align-items: center;
-  gap: 7px;
-  color: #77777d;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 550;
-}
-
-.citizen-call__timer-dot {
-  width: 6px;
-  height: 6px;
-  background: #a4a4aa;
-}
-
 .citizen-call__sentence {
+  flex: none;
   max-height: 28dvh;
-  flex: 0 0 auto;
-  overflow: auto;
-  padding: 14px 17px;
-  border: 1px solid var(--citizen-line);
-  border-radius: 16px;
-  background: #fff;
+  padding-block: 3px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+  margin-block: auto;
 }
 
 .citizen-call__sentence p {
   margin: 0;
   color: #252529;
-  font-size: clamp(17px, 2.5vw, 21px);
-  font-weight: 570;
-  letter-spacing: -0.025em;
-  line-height: 1.5;
+  font-size: clamp(24px, 7.2vw, 29px);
+  font-weight: 700;
+  letter-spacing: -.04em;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
 .citizen-call__sentence .citizen-call__waiting {
+  text-align: center;
   color: var(--citizen-muted);
   font-size: 15px;
   font-weight: 450;
+}
+
+.citizen-call__waiting .landing-pulse {
+  display: block;
+  height: min(8dvh, 68px);
+  margin: 0 0 min(2dvh, 18px);
+}
+
+.citizen-call__waiting .landing-pulse path {
+  stroke-width: 2;
+}
+
+.citizen-call__content:has(.call-visual-panel__content) .citizen-call__waiting .landing-pulse {
+  display: none;
 }
 
 .citizen-call__error {
@@ -204,9 +202,7 @@
     padding-block: 12px 12px;
   }
 
-  .citizen-call__sentence {
-    padding: 12px 14px;
-  }
+
 }
 
 @media (max-height: 650px) {
@@ -221,7 +217,7 @@
 
   .citizen-call__sentence {
     max-height: 24dvh;
-    padding-block: 10px;
+    font-size: 20px;
   }
 }
 

@@ -39,8 +39,8 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
     <section className="call-visual-panel dispatcher-visual-panel" aria-labelledby="dispatcher-visual-title">
       <div className="call-visual-panel__heading">
         <div>
-          <p className="eyebrow">CITIZEN VIEW</p>
-          <h3 id="dispatcher-visual-title">Citizen view</h3>
+          <p className="eyebrow">VISUAL ASSISTANCE</p>
+          <h3 id="dispatcher-visual-title">Caller preview</h3>
         </div>
         <label className="call-visual-panel__mode">
           <span>Display mode</span>
@@ -80,12 +80,18 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
                 altText={displayedContent.text}
               />
             )}
-            <p className="call-visual-panel__status">This visual is currently shown to the citizen.</p>
           </>
         ) : (
           <p className="call-visual-panel__empty" role="status">
+            <span className="caller-avatar" aria-hidden="true">
+              <svg viewBox="0 0 44 44" fill="none" stroke="currentColor" strokeWidth="2.4">
+                <circle cx="22" cy="15" r="9" />
+                <path d="M5 39C6 22 38 22 39 39" />
+              </svg>
+            </span>
+            <strong>Citizen</strong>
             {roomStatus === "active"
-              ? "No visual is currently shown to the citizen."
+              ? "No instructions on the caller's screen."
               : "Visuals are available while both participants are connected."}
           </p>
         )}
@@ -124,7 +130,7 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
               )}
             <button
               className="button button-quiet"
-              onClick={cancel}
+              onClick={() => cancel(content.instructionId)}
               disabled={!socket || Boolean(pendingAction)}
             >
               {pendingAction === "cancel" ? "Stopping..." : "Cancel proposal"}
@@ -134,10 +140,11 @@ function DispatcherVisualPanel({ socket, sessionId, roomStatus }) {
       )}
       {displayedContent && (
         <div className="dispatcher-visual-panel__actions">
+          <p className="call-visual-panel__status" role="status">On caller screen: <bdi>{displayedContent.text}</bdi></p>
           <button
             className="button button-quiet"
             type="button"
-            onClick={cancel}
+            onClick={() => cancel(displayedContent.instructionId)}
             disabled={!socket || Boolean(pendingAction)}
           >
             {pendingAction === "cancel" ? "Stopping..." : "Stop visual"}
