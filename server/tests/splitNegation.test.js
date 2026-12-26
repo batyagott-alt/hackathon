@@ -364,7 +364,7 @@ for (const [intent, expected] of [["LOCATE_NEARBY_AED", 1], ["START_CPR_OR_CHEST
     const { send, tick, calls, events, replies } = setup(t);
     const text = "Is there an AED nearby?";
     const tx = send(text);
-    replies.push(noMatch);
+    replies.push({ ...noMatch, status: "LOOKUP_QUESTION" });
     await tick();
     assert.ok(!events.some(e => e.event === "visual:proposal"));
     replies.push(intent === "NONE" ? noMatch : { status: "MATCH", text, transcriptIds: [tx], intent });
@@ -413,12 +413,224 @@ for (const active of [false, true]) {
     replies.push({ ...noMatch, status: "LOOKUP_QUESTION", ...(active && { visualDisposition: "KEEP" }) });
     await tick(600);
     assert.ok(!events.some(e => e.event === "visual:proposal"));
-    if (!active) replies.push({ status: "MATCH", text, transcriptIds: [tx], intent: "LOCATE_NEARBY_AED" });
+    replies.push({ status: "MATCH", text, transcriptIds: [tx], intent: "LOCATE_NEARBY_AED",
+      ...(active && { visualDisposition: "KEEP" }) });
     send("I can't locate it.", "a", 0, "citizen");
     await tick();
-    assert.equal(calls.length, active ? 1 : 2);
+    assert.equal(calls.length, 2);
     assert.deepEqual(events.filter(e => e.event.startsWith("visual:")).map(e => [e.event,e.payload.mediaId]),
-      active ? [] : [["visual:proposal", "aed-locator"]]);
+      [["visual:proposal", "aed-locator"]]);
+  });
+}
+
+const lookup = { ...noMatch, status: "LOOKUP_QUESTION" };
+const aedQuestion = "Is there a defibrillator nearby?";
+const aedReply = "I don't know where to find one.";
+const aedMatch = (ids, text = aedQuestion) => ({
+  status: "MATCH", text, transcriptIds: ids, intent: "LOCATE_NEARBY_AED"
+});
+
+// Times start at the final transcript. The question enters analysis at +300 ms.
+for (const delay of [5000, 14000, 15000, 15300, 16000]) {
+  test("displayed handwashing stays until operator approves AED, reply at " + delay, async t => {
+    const { send, tick, coordinator, events, calls, replies } = setup(t);
+    const wash = "Wash your hands.";
+    replies.push({ status: "MATCH", intent: "WASH_HANDS", text: wash, transcriptIds: [send(wash)] });
+    await tick();
+    const original = events.find(e => e.event === "visual:proposal").payload.instructionId;
+    await coordinator.approve("a", original);
+    events.length = calls.length = 0;
+    const tx = send(aedQuestion);
+    replies.push({ ...lookup, visualDisposition: "KEEP" });
+    await tick();
+    await tick(delay - 300);
+    let finish;
+    if (delay < 15300) replies.push(new Promise(resolve => { finish = resolve; }));
+    send(aedReply, "a", 0, "citizen");
+    await tick(0);
+    assert.equal(events.length, 0);
+    if (delay >= 15300) return assert.equal(calls.length, 1);
+    assert.deepEqual(calls[1].allowedTranscriptIds, [tx]);
+    assert.equal(calls[1].displayedText, wash);
+    await tick(4000);
+    finish({ ...aedMatch([tx]), visualDisposition: "CONFLICT" });
+    await tick(0);
+    assert.deepEqual(events.map(e => [e.event, e.payload.mediaId]), [["visual:proposal", "aed-locator"]]);
+    const candidate = events[0].payload;
+    assert.equal(candidate.requiresDispatcherApproval, true);
+    await coordinator.approve("a", candidate.instructionId);
+    assert.deepEqual(events.filter(e => e.role === "citizen").map(e => [e.event, e.payload.instructionId]),
+      [["visual:display", candidate.instructionId], ["visual:clear", original]]);
+  });
+}
+
+for (const restart of [false, true]) {
+  test("grounded AED question across endpoints, restart=" + restart, async t => {
+    const { send, tick, calls, events, replies, coordinator } = setup(t);
+    await coordinator.setMode("a", "automatic");
+    const first = send("Is there");
+    replies.push({ ...noMatch, status: "INCOMPLETE" });
+    await tick(600);
+    const second = send("a");
+    replies.push({ ...noMatch, status: "INCOMPLETE" });
+    await tick(600);
+    await tick(7800);
+    const final = send(restart ? aedQuestion : "defibrillator nearby?");
+    replies.push(lookup);
+    await tick();
+    await tick(14000);
+    replies.push(aedMatch(restart ? [final] : [first, second, final]));
+    send(aedReply, "a", 0, "citizen");
+    await tick(0);
+    assert.deepEqual(calls.at(-1).allowedTranscriptIds, restart ? [final] : [first, second, final]);
+    assert.deepEqual(events.filter(e => e.event.startsWith("visual:")).map(e => e.event),
+      ["visual:proposal"]);
+    assert.equal(events.find(e => e.event === "visual:proposal").payload.mediaId, "aed-locator");
+  });
+}
+
+for (const [prefix, question, verdict] of [
+  ["Do not", aedQuestion, lookup],
+  ["Cancel that.", aedQuestion, lookup],
+  ["Is there a defibrillator", "Or did you mean something else?", noMatch],
+  ["Is there a defibrillator", "Actually, never mind?", noMatch]
+]) {
+  test("no clarification for rejected fragments: " + prefix + " " + question, async t => {
+    const { send, tick, events, replies, calls } = setup(t);
+    send(prefix);
+    // The bridge holds an unfinished prohibition until the next endpoint.
+    if (prefix !== "Do not") replies.push({ ...noMatch, status: "INCOMPLETE" });
+    await tick(600);
+    send(question);
+    replies.push(verdict);
+    await tick(600);
+    const count = calls.length;
+    send(aedReply, "a", 0, "citizen");
+    await tick();
+    assert.equal(calls.length, count);
+    assert.ok(!events.some(e => e.event === "visual:proposal"));
+  });
+}
+
+test("an AED proposal can supersede a pending instruction but still needs approval", async t => {
+  const { propose, coordinator, send, tick, replies, events } = setup(t);
+  const pending = await propose();
+  events.length = 0;
+  const tx = send(aedQuestion);
+  replies.push(lookup);
+  await tick();
+  send(aedReply, "a", 0, "citizen");
+  replies.push(aedMatch([tx]));
+  await tick();
+  await assert.rejects(coordinator.approve("a", pending), unavailable);
+  assert.deepEqual(events.filter(e => e.event === "visual:proposal").map(e => e.payload.mediaId),
+    ["aed-locator"]);
+  assert.ok(!events.some(e => e.event === "visual:display"));
+});
+
+test("a lookup cannot cherry-pick a suffix after a different unresolved fragment", async t => {
+  const { send, tick, replies, events } = setup(t);
+  send("Was it the other device or");
+  replies.push({ ...noMatch, status: "INCOMPLETE" });
+  await tick(600);
+  const final = send(aedQuestion);
+  replies.push(lookup);
+  await tick();
+  send(aedReply, "a", 0, "citizen");
+  replies.push(aedMatch([final]));
+  await tick();
+  assert.ok(!events.some(e => e.event === "visual:proposal"));
+});
+
+test("a correction before the reply invalidates the previous lookup question", async t => {
+  const { send, tick, replies, events, calls } = setup(t);
+  send(aedQuestion);
+  replies.push(lookup);
+  await tick();
+  send("Actually, disregard that.");
+  replies.push(noMatch);
+  await tick();
+  send(aedReply, "a", 0, "citizen");
+  await tick();
+  assert.equal(calls.length, 2);
+  assert.ok(!events.some(e => e.event === "visual:proposal"));
+});
+
+for (const correction of ["Do not look for one.", "Cancel that.", "Open the door."]) {
+  test("late AED response cannot supersede " + correction, async t => {
+    const { send, tick, events, replies } = setup(t);
+    const tx = send(aedQuestion);
+    replies.push(lookup);
+    await tick();
+    let finish;
+    replies.push(new Promise(resolve => { finish = resolve; }));
+    send(aedReply, "a", 0, "citizen");
+    await tick(0);
+    const next = send(correction);
+    const replace = correction === "Open the door.";
+    replies.push(replace ? { status: "MATCH", intent: "OPEN_DOOR_FOR_ACCESS", text: correction,
+      transcriptIds: [next] } : correction === "Cancel that." ?
+      { status: "CANCELLED", intent: "NONE", text: correction, transcriptIds: [next] } : noMatch);
+    await tick();
+    finish(aedMatch([tx]));
+    await tick(0);
+    assert.deepEqual(events.filter(e => e.event === "visual:proposal").map(e => e.payload.mediaId),
+      replace ? ["open-door"] : []);
+    assert.ok(!events.some(e => e.event === "visual:display"));
+  });
+}
+
+for (const during of [false, true]) {
+  test("AED reply during " + (during ? "analysis" : "aggregation") + " stays adjacent", async t => {
+    const { send, tick, replies, calls, events } = setup(t);
+    const text = "Is an AED available nearby";
+    const tx = send(text);
+    let finish;
+    replies.push(new Promise(resolve => { finish = resolve; }));
+    await tick(during ? 600 : 100);
+    send("I cannot locate it.", "a", 0, "citizen");
+    await tick(during ? 0 : 500);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].conversation[0].speaker, "dispatcher");
+    replies.push({ ...noMatch, status: "LOOKUP_QUESTION" },
+      { status: "MATCH", text, transcriptIds: [tx], intent: "LOCATE_NEARBY_AED" });
+    finish(noMatch);
+    await tick(0);
+    assert.deepEqual(calls.at(-1).conversation.map(m => m.speaker), ["dispatcher", "citizen"]);
+    assert.deepEqual(calls.at(-1).allowedTranscriptIds, [tx]);
+    assert.deepEqual(events.map(e => [e.event, e.payload.mediaId]), [["visual:proposal", "aed-locator"]]);
+  });
+}
+
+for (const restricted of [false, true]) {
+  test("citizen burst is rechecked once before publication, restriction=" + restricted, async t => {
+    const { send, tick, replies, calls, events, coordinator, propose } = setup(t);
+    const text = "Open the door.";
+    const first = await propose();
+    await coordinator.approve("a", first);
+    events.length = calls.length = 0;
+    const tx = send("Wash your hands.");
+    const match = { status: "MATCH", text: "Wash your hands.", transcriptIds: [tx],
+      intent: "WASH_HANDS", visualDisposition: "KEEP" };
+    let finish;
+    replies.push(new Promise(resolve => { finish = resolve; }));
+    await tick();
+    for (const reply of ["Okay.", "Okay.", "Okay.", restricted ? "I cannot do that." : "Okay."]) {
+      send(reply, "a", 0, "citizen");
+      await tick(10);
+    }
+    assert.equal(calls.length, 1);
+    assert.equal(events.length, 0);
+    replies.push(restricted ? { ...noMatch, visualDisposition: "KEEP" } : match);
+    finish(match);
+    await tick(0);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].displayedText, text);
+    assert.equal(calls[1].conversation.at(-1).text, restricted ? "I cannot do that." : "Okay.");
+    assert.deepEqual(calls[1].allowedTranscriptIds, [tx]);
+    assert.deepEqual(events.filter(e => e.event === "visual:proposal").map(e => e.payload.mediaId),
+      restricted ? [] : ["wash-hands"]);
+    assert.ok(!events.some(e => ["visual:display", "visual:clear", "transcript:error"].includes(e.event)));
   });
 }
 

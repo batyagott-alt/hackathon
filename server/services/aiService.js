@@ -546,8 +546,10 @@ async function analyzeInstruction(sessionId, options = {}) {
     if (clarification) {
       const question = conversation.at(-2);
       const item = catalog.find(entry => entry.id === mediaForIntent(JSON.parse(content).intent));
+      // A single grounded question can span multiple dispatcher endpoints.
+      const fullText = joinTranscriptSegments(scope ?? []);
       if (result.status !== "MATCH" || question?.speaker !== "dispatcher" ||
-          conversation.at(-1)?.speaker !== "citizen" || result.text !== question.text ||
+          conversation.at(-1)?.speaker !== "citizen" || result.text !== fullText ||
           item?.mediaType !== "link" || item.medicalReviewStatus !== "not_medical_instruction" ||
           item.requiresDispatcherApproval !== true) {
         return { sessionId, status: "NO_MATCH", text: null, transcriptIds: [] };

@@ -247,13 +247,13 @@ from being used as its source. Extraction remains restricted to an ordered,
 contiguous set of original dispatcher segments; completed, cancelled, or
 replaced instructions are not restored from history.
 
-Each analysis job has one 10-second overall deadline and at most 4 AI attempts
+Each analysis job has one 14-second overall deadline and at most 4 AI attempts
 in total, including reanalysis after context changes. New context updates are
 coalesced into the active per-session job; its in-flight request is aborted
 when the conversation changes, and only the latest context may be applied.
 Request timeouts are bounded by both `ADAPTION_TIMEOUT_MS` and the job's
 remaining deadline. Session cleanup aborts active requests and makes late
-responses stale. The transcript bridge allows 11 seconds for ordinary
+responses stale. The transcript bridge allows 15 seconds for ordinary
 processing drains, providing a one-second margin over the analysis deadline
 without changing the separate audio-drain timeout.
 

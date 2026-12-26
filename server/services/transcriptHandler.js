@@ -1,7 +1,7 @@
 const validatedAnalysis = require("./validatedAnalysis");
 const { randomUUID } = require("crypto");
 
-const { addMessage, clearHistory } = require("./contextService");
+const { addMessage, clearHistory, getHistory } = require("./contextService");
 const { analyzeInstruction } = require("./aiService");
 
 const { transferSelection } = require("./mediaSelection");
@@ -13,7 +13,8 @@ const MAX_PENDING_SEGMENTS = 24;
 const MAX_PENDING_CHARACTERS = 3200;
 const PENDING_CONTEXT_TTL_MS = 15000;
 const MAX_ANALYSIS_ATTEMPTS = 4;
-const ANALYSIS_DEADLINE_MS = 10000;
+// Leave one second before pending grounding expires, including context retries.
+const ANALYSIS_DEADLINE_MS = PENDING_CONTEXT_TTL_MS - 1000;
 const sessionBuffers = new Map();
 
 // Pending grounding expires after 15 seconds and is bounded to 6 utterances,
@@ -246,10 +247,37 @@ function appendPendingDispatcherMessage(state, segments) {
 }
 
 function getPendingGroundingSegments(state) {
-  prunePendingDispatcherMessages(state);
+  // A timely reply pins only this question/answer pair for its bounded job.
+  // The next completed turn invalidates it in handleTranscript.
+  if (!state.clarification) prunePendingDispatcherMessages(state);
   return state.pendingDispatcherMessages.flatMap((message) =>
     message.segments.map((segment) => ({ ...segment }))
   );
+}
+
+function lookupQuestion(state, history, segments) {
+  const pending = state.pendingDispatcherMessages;
+  const end = history.length - (history.at(-1)?.speaker === "citizen" ? 1 : 0);
+  const turns = history.slice(end - pending.length, end);
+  if (!pending.length || turns.length !== pending.length ||
+      turns.some((turn, i) => turn.speaker !== "dispatcher" ||
+        !sameGroundingSegments(turn.segments ?? [], pending[i].segments) ||
+        isExplicitCancellation(turn.text)) ||
+      hasNegationCue(joinSegments(segments).replace(/\p{P}(?=\s|$)/gu, " "))) {
+    return null;
+  }
+  // A speaker can restart the same question after one or more false starts.
+  // Narrow the allowed IDs only when the earlier words repeat its beginning.
+  const final = pending.at(-1);
+  const beginning = normalizeInstructionText(joinSegments(final.segments));
+  const repeated = parts => {
+    const prefix = normalizeInstructionText(joinSegments(parts));
+    return prefix.length > 0 && beginning.startsWith(prefix);
+  };
+  const earlier = pending.slice(0, -1);
+  const restarted = earlier.length > 0 &&
+    (repeated(earlier.flatMap(turn => turn.segments)) || earlier.every(turn => repeated(turn.segments)));
+  return { addedAt: final.addedAt, segments: restarted ? final.segments : segments };
 }
 
 function sameGroundingSegments(first, second) {
@@ -439,11 +467,6 @@ function applyAnalysisResult(sessionId, state, analysis) {
     )
       ? "NEGATED_SOURCE"
       : undefined;
-    // A contextual lookup must never supersede an active instruction.
-    if (analysis.lookupQuestion && validatedAnalysis.has(analysis) && !reason &&
-        !state.activeInstruction && !state.clarification && state.pendingDispatcherMessages.length === 1) {
-      state.question = state.pendingDispatcherMessages[0];
-    }
     const result = createResult(sessionId, analysis.status, reason);
     // Different words can describe the same action. Permit only a standalone
     // reassurance or a known independent prohibition, never an unknown target.
@@ -602,10 +625,25 @@ async function runAnalysisJob(sessionId, state, job) {
         continue;
       }
 
+      // A reply can arrive before the question is classified.
+      if (outcome.analysis.lookupQuestion && validatedAnalysis.has(outcome.analysis) &&
+          !state.clarification) {
+        const history = getHistory(sessionId);
+        const question = lookupQuestion(state, history, currentGroundingSegments);
+        if (history.at(-1)?.speaker === "dispatcher") {
+          state.question = question;
+        } else if (question && state.replyAt - question.addedAt < PENDING_CONTEXT_TTL_MS) {
+          state.pendingDispatcherMessages = [question];
+          state.clarification = true;
+          continue;
+        }
+      }
       const latest = state.pendingDispatcherMessages.at(-1)?.segments;
+      // Looking up a link cannot retire an approved visual. A grounded
+      // revocation still applies independently of the model's disposition.
       const retireDisplay = displayed && latest && validatedAnalysis.has(outcome.analysis) &&
         outcome.analysis.status !== "INCOMPLETE" &&
-        (outcome.analysis.retireDisplay ||
+        ((outcome.analysis.retireDisplay && !outcome.analysis.lookupQuestion && !state.clarification) ||
          isCancellationGrounded({ activeInstruction: displayed }, "", latest));
       const result = applyAnalysisResult(sessionId, state, outcome.analysis);
       if (retireDisplay) {
@@ -827,15 +865,20 @@ async function handleTranscript(transcript, getDisplayed) {
     }))
   });
   state.contextRevision += 1;
-  state.analysisJob?.currentRequestController?.abort();
+  // Coalesce citizen turns while the request runs. The history snapshot and
+  // contextRevision checks reject its stale result and recheck the latest
+  // context before publication. Dispatcher corrections still preempt immediately.
+  if (speaker === "dispatcher") state.analysisJob?.currentRequestController?.abort();
 
-  // Reconsider only the immediately preceding standalone question, once.
+  // Only a validated question can start a lookup. Punctuation alone also
+  // occurs on rejected, ambiguous and corrected questions.
   const question = state.question;
   state.question = null;
+  state.replyAt = speaker === "citizen" ? Date.now() : undefined;
   if (state.clarification) state.pendingDispatcherMessages = [];
   state.clarification = false;
   if (speaker !== "dispatcher") {
-    if (question && !state.activeInstruction && Date.now() - question.addedAt < PENDING_CONTEXT_TTL_MS) {
+    if (question && state.replyAt - question.addedAt < PENDING_CONTEXT_TTL_MS) {
       state.pendingDispatcherMessages = [question];
       state.clarification = true;
       return requestAnalysis(sessionId, state);
@@ -844,10 +887,6 @@ async function handleTranscript(transcript, getDisplayed) {
   }
 
   appendPendingDispatcherMessage(state, completedSegments);
-  if (!state.activeInstruction && state.pendingDispatcherMessages.length === 1 &&
-      /^[^.!?]+[?]$/u.test(utteranceText) && !hasNegationCue(utteranceText)) {
-    state.question = state.pendingDispatcherMessages[0];
-  }
   return requestAnalysis(sessionId, state);
 }
 

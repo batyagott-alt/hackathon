@@ -27,7 +27,7 @@ function createTranscriptInstructionBridge({
     });
   },
   audioDrainTimeoutMs = 2500,
-  processingTimeoutMs = 11000
+  processingTimeoutMs = 15000
 }) {
   for (const [name, dependency] of Object.entries({
     io,
@@ -91,6 +91,10 @@ function createTranscriptInstructionBridge({
     clearTimeout(pending.get(sessionId)?.timer);
     pending.delete(sessionId);
   }
+  function flushReplies(entry) {
+    for (const reply of entry.replies ?? []) enqueueTranscript(reply);
+    entry.replies = undefined;
+  }
   function release(sessionId) {
     const entry = pending.get(sessionId);
     if (!entry?.confirmed || entry.unresolved) return;
@@ -107,6 +111,7 @@ function createTranscriptInstructionBridge({
         ? segment.text.trim().replace(/[.,!…]+$/u, "") : segment.text;
       enqueueTranscript({ ...segment, text, speechFinal: final }, final ? entry.hold : undefined);
     }
+    flushReplies(entry);
   }
 
   function scheduleRelease(entry) {
@@ -140,12 +145,26 @@ function createTranscriptInstructionBridge({
 
   function receiveTranscript(transcript) {
     if (!transcript || disposed || endingSessions.has(transcript.sessionId)) return;
-    if (transcript.speaker !== "dispatcher") return enqueueTranscript(transcript);
     const { sessionId } = transcript;
     if (!transcript.isFinal) return;
     let entry = pending.get(sessionId);
+    if (transcript.speaker !== "dispatcher") {
+      // Preserve arrival order through the dispatcher's aggregation window.
+      // Never withhold safety context from an earlier in-flight analysis.
+      if (entry?.confirmed && !entry.unresolved && !entry.interrupted &&
+          !sessionTasks.has(sessionId)) {
+        entry.replies ??= [];
+        if (entry.replies.length < MAX_PENDING_SEGMENTS) {
+          entry.replies.push(transcript);
+          return;
+        }
+        flushReplies(entry);
+      }
+      return enqueueTranscript(transcript);
+    }
     if (transcript.speechFinal == null && !entry) return enqueueTranscript(transcript);
     if (entry && !sameSource(entry, transcript)) {
+      flushReplies(entry);
       // A change during aggregation can split a prohibition even when the
       // first segment carried an endpoint. Keep both sides as captions only.
       discardPending(sessionId);
@@ -157,6 +176,8 @@ function createTranscriptInstructionBridge({
     entry ??= { segments: [], characters: 0 };
     if (entry.last && (entry.last.transcriptId === transcript.transcriptId ||
         entry.segments.some(segment => segment.transcriptId === transcript.transcriptId))) return;
+    // Continued dispatcher speech means the buffered reply preceded its end.
+    if (entry.replies) flushReplies(entry);
     entry.interimEnd = undefined;
     entry.unresolved = false;
     if (!entry.interrupted) {
@@ -322,6 +343,7 @@ function createTranscriptInstructionBridge({
       // outstanding. Only finalized words may enter the transcript history.
       clearTimeout(entry.timer);
       entry.confirmed = false;
+      flushReplies(entry);
       traceBoundary("continued", entry);
     }
   });

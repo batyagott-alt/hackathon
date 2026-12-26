@@ -18,7 +18,10 @@ test("controlled workflow uses one grounded selection per analysis and never loa
 
   const rooms = require("../services/roomService");
   t.mock.method(rooms, "getPublicRoom", () => ({ status: "active" }));
+  // The coordinator snapshots prototype permission at startup.
+  process.env.VISUAL_PROTOTYPE_DEMO_MODE = "true";
   const workflow = require("../services/instructionWorkflow");
+  process.env.VISUAL_PROTOTYPE_DEMO_MODE = "false";
   const events = [];
   workflow.attachSocketServer({
     in: () => ({
@@ -37,8 +40,8 @@ test("controlled workflow uses one grounded selection per analysis and never loa
     return { ok: true, json: async () => ({ choices: [{ message: { content } }] }) };
   });
 
-  async function submit(sessionId, intent, status = "MATCH", invalid = false, visualDisposition) {
-    const text = status === "MATCH" ? "Open the door." : "Don't open the door.";
+  async function submit(sessionId, intent, status = "MATCH", invalid = false, visualDisposition,
+    text = status === "MATCH" ? "Open the door." : "Don't open the door.") {
     const before = requests.length;
     const transcriptId = "source-" + before;
     content = JSON.stringify(status === "NO_MATCH"
@@ -103,5 +106,25 @@ test("controlled workflow uses one grounded selection per analysis and never loa
     code: "VISUAL_APPROVAL_NOT_AVAILABLE"
   });
   assert.equal(events.filter(e => e.event === "visual:proposal").length, 2);
+  process.env.VISUAL_PROTOTYPE_DEMO_MODE = "true";
+  const cpr = ["Start CPR", "START_CPR_OR_CHEST_COMPRESSIONS", "cpr"];
+  const ids = new Set();
+  let displayed;
+  for (const [text, intent, mediaId] of [
+    cpr, ["Open the door", "OPEN_DOOR_FOR_ACCESS", "open-door"], cpr
+  ]) {
+    const offset = events.length;
+    const result = await submit("repeat", intent, "MATCH", false, displayed && "KEEP", text);
+    assert.equal(requests.at(-1).displayedText, displayed);
+    assert.deepEqual(requests.at(-1).allowedTranscriptIds, ["source-" + (requests.length - 1)]);
+    assert.equal(result.visualStatus, "pending");
+    ids.add(result.instructionId);
+    assert.ok(events.slice(offset).some(e => e.event === "visual:proposal" && e.payload.mediaId === mediaId));
+    assert.ok(!events.slice(offset).some(e => e.event === "visual:display"));
+    await workflow.approve("repeat", result.instructionId);
+    assert.ok(events.slice(offset).some(e => e.event === "visual:display" && e.payload.mediaId === mediaId));
+    displayed = text;
+  }
+  assert.equal(ids.size, 3);
   assert.equal(transformerLoads, 0);
 });
