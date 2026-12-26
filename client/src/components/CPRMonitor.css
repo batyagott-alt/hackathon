@@ -170,6 +170,62 @@
   }
 }
 
+/* The citizen view stays phone-sized even inside a wide desktop viewport. */
+.citizen-call .cpr-monitor {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  width: 100%;
+  gap: 8px;
+}
+
+.citizen-call .cpr-monitor__animation {
+  position: relative;
+  flex: 1 0 140px;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+}
+
+.citizen-call .cpr-monitor__animation img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+}
+
+.citizen-call .cpr-monitor__readout {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 3px 14px;
+  padding: 10px 12px;
+}
+
+.citizen-call .cpr-monitor__label {
+  margin: 0;
+  letter-spacing: .05em;
+  color: #535969;
+}
+
+.citizen-call .cpr-monitor__time {
+  grid-column: 1;
+  font-size: 30px;
+  letter-spacing: -.035em;
+}
+
+.citizen-call .cpr-monitor__rhythm {
+  grid-area: 1 / 2 / 3 / 3;
+  justify-self: end;
+  margin: 0;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cpr-monitor__pulse:first-child {
     animation-duration: 0.01ms;

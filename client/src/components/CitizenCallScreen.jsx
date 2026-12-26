@@ -1,3 +1,5 @@
+import HangUpIcon from "./HangUpIcon.jsx";
+import PulseLine from "./PulseLine.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranscript } from "../hooks/useTranscript.js";
 import CitizenCallVisual from "./CitizenCallVisual.jsx";
@@ -9,6 +11,21 @@ function formatDuration(durationMs) {
   const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, "0");
   const seconds = (totalSeconds % 60).toString().padStart(2, "0");
   return `${minutes}:${seconds}`;
+}
+
+function CitizenFinish({ durationMs }) {
+  // Keep the last displayed duration while the parent timer continues to tick.
+  const [duration] = useState(() => formatDuration(durationMs));
+
+  return (
+    <section className="citizen-finish" role="status">
+      <HangUpIcon />
+      <h1>Call ended</h1>
+      <span>Call duration</span>
+      <strong>{duration}</strong>
+      <p>You can close this tab.</p>
+    </section>
+  );
 }
 
 function CitizenCallScreen({
@@ -56,7 +73,7 @@ function CitizenCallScreen({
   }, [active, ended]);
 
   const connectionLabel = connected
-    ? "Live connection"
+    ? "Live"
     : ended
       ? "Call ended"
       : status === "Connection failed" || status === "Disconnected"
@@ -64,7 +81,7 @@ function CitizenCallScreen({
         : "Waiting to connect";
 
   return (
-    <main className="citizen-call" dir="ltr" lang="en">
+    <main data-phase={room?.status} className="citizen-call" dir="ltr" lang="en">
       <header className="citizen-call__header">
         <div className="citizen-call__header-inner">
           <div className="citizen-call__brand" aria-label="LiveAid" dir="ltr">
@@ -79,26 +96,25 @@ function CitizenCallScreen({
                 />
               </svg>
             </span>
-            <span>liveaid.</span>
+            <span>liveAid.</span>
           </div>
-          <div className={`citizen-call__connection${connected ? " is-live" : ""}`} role="status">
-            <span className="citizen-call__connection-dot" aria-hidden="true" />
-            {connectionLabel}
+          <div className={connected ? "citizen-call__connection is-live" : "citizen-call__connection"}>
+            {connected && <span className="live-bars" aria-hidden="true" />}
+            <span role="status">{connectionLabel}</span>
+            <time dir="ltr" aria-label="Call duration">{formatDuration(durationMs)}</time>
           </div>
         </div>
       </header>
 
       <div className="citizen-call__content">
-        <div className="citizen-call__timer" aria-label="Call duration">
-          <span className="citizen-call__timer-dot" aria-hidden="true" />
-          <time dir="ltr">{formatDuration(durationMs)}</time>
-        </div>
+        {ended && <CitizenFinish durationMs={durationMs} />}
 
         <section className="citizen-call__sentence" aria-live="polite" aria-atomic="true">
           {text ? (
             <p dir="auto">{text}</p>
           ) : (
             <p className="citizen-call__waiting">
+              <PulseLine compact />
               Waiting for the dispatcher
             </p>
           )}
@@ -135,11 +151,9 @@ function CitizenCallScreen({
             isEnding={isEnding}
             onEndCall={onEndCall}
           />
-        ) : (
+        ) : !ended && (
           <div className="citizen-call__ended" role="status">
-            {ended
-              ? "This call has ended"
-              : "Waiting for call connection"}
+            Waiting for call connection
           </div>
         )}
       </div>
