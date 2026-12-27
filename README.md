@@ -4,12 +4,27 @@ Every second matters. But what if words aren't enough?
 LiveAid is an AI-assisted emergency communication platform that turns spoken dispatcher instructions into real-time medical visual guidance. It combines a live voice call, streaming transcription, context-aware AI and a curated visual catalog to help citizens understand instructions when words alone are not enough.
 
 ForgeHacks December 2026 | AI for Social Good
-Controlled demonstration only. LiveAid is a hackathon prototype. Its medical illustrations have not been clinically validated, and the system is not approved for real emergency use. It does not replace emergency services or professional judgment.
+
+Live Demo | Demo Video | Devpost
+<!-- Add a screenshot of the dispatcher and citizen interfaces after uploading it to the repository. -->Controlled demonstration only. LiveAid is a hackathon prototype. Its medical illustrations have not been clinically validated, and the system is not approved for real emergency use. It does not replace emergency services or professional judgment.
 
 Why LiveAid?
-During an emergency, stress and unfamiliar medical terminology can make spoken instructions difficult to understand, even when both participants speak the same language. LiveAid adds a visual communication channel to the call without taking control away from the dispatcher.
+Every second matters. But receiving an instruction is not the same as understanding how to perform it.
 
-Instead of asking AI to generate medical advice or illustrations on the fly, LiveAid uses AI to understand what the dispatcher has already said, then proposes a predefined visual guide for human review.
+In an emergency, stress, unfamiliar medical terminology and uncertainty can make verbal instructions difficult to follow — even when the dispatcher and citizen speak the same language.
+
+According to the American Heart Association's 2025 fact sheet:
+- Approximately 350,000 people experience cardiac arrest outside a hospital each year in the United States.
+- Only about 41% of adults experiencing out-of-hospital cardiac arrest receive CPR before emergency medical services arrive.
+These statistics underscore the importance of timely assistance and motivate our focus on clearer emergency communication. They do not establish the effectiveness of LiveAid.
+
+LiveAid bridges the gap between hearing and understanding an instruction by transforming spoken dispatcher guidance into synchronized, predefined medical animations and visual resources. The AI interprets the conversation in context and proposes a relevant visual, while the dispatcher retains control over what appears on the citizen's screen.
+
+Rather than generating medical advice, LiveAid supports human-to-human communication. Its medical content and potential benefits require professional review and clinical validation.
+
+Emergency response is our first application — not the limit of our vision.
+
+AI supports communication. Humans remain in control.
 Key features
 Feature	What it does
 Live voice calls	Connects a dispatcher and citizen through a shareable session link and two-way WebRTC audio.
