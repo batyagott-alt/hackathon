@@ -6,7 +6,7 @@ LiveAid is an AI-assisted emergency communication platform that turns spoken dis
 ForgeHacks December 2026 | AI for Social Good
 
 Live Demo | Demo Video | Devpost
-<!-- Add a screenshot of the dispatcher and citizen interfaces after uploading it to the repository. -->Controlled demonstration only. LiveAid is a hackathon prototype. Its medical illustrations have not been clinically validated, and the system is not approved for real emergency use. It does not replace emergency services or professional judgment.
+Hackathon prototype: For controlled demonstrations only. Not clinically validated or intended for real emergency use.
 
 Why LiveAid?
 Every second matters. But receiving an instruction is not the same as understanding how to perform it.
